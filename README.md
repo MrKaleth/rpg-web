@@ -2,7 +2,7 @@
 
 RPG web de gestión de grupo y combate PvE por turnos inspirado en el SRD 5.2.1 de D&D 2024. El proyecto sirve para aprender arquitectura full-stack con Angular y NestJS y construir un juego de portfolio ampliable. El primer objetivo jugable será completar una aventura corta con un grupo de personajes.
 
-**Hito 5 · Combate persistente por HTTP.** Ya puedes [jugar desde PowerShell](docs/api.md#jugar-desde-powershell) contra dos goblins. NestJS coordina el [motor](docs/combat-engine.md), guarda cada decisión en PostgreSQL y permite reanudar después de reiniciar la API. La [guía de persistencia del combate](docs/combat-persistence.md) explica las transacciones y la concurrencia.
+**Hito 6 · Combate jugable en Angular.** Puedes enfrentarte a la patrulla de goblins [en el navegador](http://localhost:4200/combat) o [desde PowerShell](docs/api.md#jugar-desde-powershell). NestJS coordina el [motor](docs/combat-engine.md), guarda cada decisión en PostgreSQL y permite reanudar después de reiniciar la API. La [guía de persistencia del combate](docs/combat-persistence.md) explica las transacciones y la concurrencia.
 
 La pantalla [Mi grupo](http://localhost:4200/party) muestra el oro, los personajes activos y las reservas. La consulta del grupo sigue siendo de solo lectura. El acceso es provisional y exclusivo de desarrollo. Todos los clientes comparten la identidad configurada en el servidor.
 
@@ -129,7 +129,11 @@ Angular carga `apps/web/src/app/features/party/` al entrar en `/party`. `PartyAp
 
 Con la base preparada y `npm run dev` activo, consulta `GET /api/combats/active`. Una respuesta 204 indica que puedes crear una partida con `POST /api/combats`. Para continuar, selecciona una opción de `availableActions` y envía la intención junto con `expectedVersion` a `POST /api/combats/:combatId/actions`. El servidor resuelve el turno y las decisiones automáticas de los goblins. Si recibes un conflicto de versión, consulta el combate por su ID y revisa el nuevo menú.
 
-El entrenamiento empieza con los personajes activos, HP y recursos completos. Al acabar conserva el resultado del combate y deja intactos el oro y la progresión. La interfaz de combate llegará en el Hito 6. Consulta los [ejemplos de peticiones y respuestas](docs/api.md#combates-de-entrenamiento).
+En **Mi grupo**, pulsa **Entrenamiento** para entrar en [`/combat`](http://localhost:4200/combat). Si ya tienes un enfrentamiento activo, se reanuda. En caso contrario, pulsa **Iniciar combate**. El grupo entra con HP y recursos completos. Puede que la patrulla actúe antes que tú.
+
+Elige una habilidad y pulsa un objetivo marcado. Las acciones individuales sin coste adicional se envían en ese momento. Confirma los gastos de recursos, las áreas y el final de turno si aún puedes actuar. Pulsa Escape para cancelar la selección. Puedes acelerar la secuencia, omitirla y abrir los dados del registro para revisar las tiradas.
+
+La URL con `?id` recupera también un resultado terminado. Al recargar se conserva la partida y se vacía el registro visual. El entrenamiento deja intactos el oro y la progresión. Consulta la [guía de interfaz](docs/combat-ui.md) y los [ejemplos HTTP](docs/api.md#combates-de-entrenamiento). Ejecuta `npm test -w @rpg/web` para probar Angular por separado.
 
 ## Persistencia y migraciones
 
@@ -246,4 +250,4 @@ Ambas respuestas deben coincidir. Para probar **Reintentar**, arranca únicament
 
 ## Próximos hitos
 
-El Hito 6 incorporará la interfaz jugable de combate en Angular. Después llegarán la aventura, la progresión, las sesiones y el despliegue.
+El Hito 7 incorporará la aventura, las recompensas y la progresión. Después llegarán las sesiones y el despliegue.

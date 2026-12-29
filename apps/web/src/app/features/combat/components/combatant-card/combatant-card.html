@@ -1,0 +1,72 @@
+@let unit = actor();
+<button
+  type="button"
+  [disabled]="!selectable()"
+  [attr.aria-pressed]="selectable() ? selected() : null"
+  [attr.data-tone]="identity().tone"
+  [class.active]="active()"
+  [class.valid]="selectable()"
+  [class.selected]="selected()"
+  [class.dim]="targeting() && !selectable() && !selected()"
+  [class.defeated]="!unit.currentHp"
+  [class.acting]="cue()?.actorId === unit.id"
+  [attr.data-impact]="impact()?.kind"
+  (click)="choose.emit(unit.id)"
+>
+  <span class="portrait"><img [src]="identity().portrait" width="100" height="100" alt="" /></span>
+  <span class="sheet">
+    <strong>{{ unit.name }}</strong>
+    <span class="role">{{ identity().label }}</span>
+    <span class="stats">
+      <span>{{ unit.currentHp }} / {{ unit.maxHp }} HP</span>
+      <span class="armor"
+        ><svg aria-hidden="true" viewBox="0 0 24 24"><use href="combat/icons.svg#shield" /></svg>CA
+        {{ unit.effectiveArmorClass }}</span
+      >
+    </span>
+    <span
+      class="health"
+      role="progressbar"
+      [attr.aria-label]="'Vida de ' + unit.name"
+      [attr.aria-valuenow]="unit.currentHp"
+      aria-valuemin="0"
+      [attr.aria-valuemax]="unit.maxHp"
+    >
+      <span [style.width.%]="percent()"></span>
+    </span>
+  </span>
+  @if (resources().length || unit.effects.length) {
+    <span class="extras">
+      @for (resource of resources(); track resource.id) {
+        <span
+          ><svg aria-hidden="true" viewBox="0 0 24 24"><use href="combat/icons.svg#star" /></svg
+          >{{ resource.label }} · {{ resource.current }}/{{ resource.max }}</span
+        >
+      }
+      @for (effect of unit.effects; track effect.id) {
+        <span class="buff"
+          >{{ effectName(effect.abilityId) }} · {{ effect.remainingTurns }}
+          {{ effect.remainingTurns === 1 ? 'turno' : 'turnos' }}</span
+        >
+      }
+    </span>
+  }
+  <span class="tags">
+    @if (active()) {
+      <span>Turno</span>
+    }
+    @if (!unit.currentHp) {
+      <span>Caído</span>
+    }
+    @if (selected()) {
+      <span class="pick"
+        ><span class="check" aria-hidden="true">✓ </span>{{ area() ? 'Área' : 'Objetivo' }}</span
+      >
+    } @else if (selectable()) {
+      <span class="pick">Elegir</span>
+    }
+  </span>
+  @if (impact()?.label; as label) {
+    <span aria-hidden="true" class="float">{{ label }}</span>
+  }
+</button>

@@ -2,7 +2,7 @@
 
 RPG web de gestión de grupo y combate PvE por turnos inspirado en el SRD 5.2.1 de D&D 2024. El grupo incluye al protagonista y a compañeros reclutables. La progresión de referencia es de 20 niveles y el combate se desarrolla sin tablero táctico.
 
-Avanza por hitos hacia una primera experiencia jugable de principio a fin (vertical slice). Respeta el alcance del hito en curso. El Hito 5 permite jugar un entrenamiento por HTTP y reanudarlo desde PostgreSQL. La interfaz de combate corresponde al Hito 6.
+Avanza por hitos hacia una primera experiencia jugable de principio a fin (vertical slice). Respeta el alcance del hito en curso. El Hito 6 permite jugar un entrenamiento desde Angular y reanudarlo desde PostgreSQL.
 
 ## Arquitectura y límites
 
@@ -38,6 +38,13 @@ Avanza por hitos hacia una primera experiencia jugable de principio a fin (verti
 - Obtén el propietario con `CurrentUserService` y el actor desde el snapshot. Las consultas GET no tiran dados ni modifican la partida. Los eventos pertenecen solo a la operación confirmada.
 - Centraliza las transacciones en `CombatRepository`. Comprueba versión, estado activo y propiedad en la escritura. Un conflicto exige volver a consultar el combate. Cierra aventura y combate en la misma transacción.
 - Ejecuta `npm run test:db` para comprobar JSONB, reanudación, rollback y carreras reales. Usa datos temporales identificables y limpia solo los creados por la prueba.
+
+## Interfaz de combate
+
+- Consulta la [guía de interfaz](docs/combat-ui.md). En `features/combat`, declara `CombatStore` y `CombatPlaybackService` en la página. Invalida peticiones y temporizadores al salir o cambiar de combate.
+- Construye decisiones con `availableActions` y la versión de `confirmedCombat`. Mantén separados el estado confirmado, la proyección visual y la fase de interacción. Reproduce solo eventos confirmados y sincroniza la vista al terminar u omitir.
+- Recupera `/combat?id=…` mediante GET por ID. Usa `/active` al entrar sin ID. Ante una escritura incierta, vuelve a leer antes de permitir otra decisión. Evita reintentos automáticos de POST.
+- Ejecuta `npm test -w @rpg/web` desde la raíz y revisa bajo `npm run dev` la selección por teclado, el modo de movimiento reducido y los tamaños de 320 a 1440 px.
 
 ## Convenciones y comprobaciones
 

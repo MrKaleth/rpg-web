@@ -1,16 +1,30 @@
 <main>
-  <a routerLink="/" class="back">
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="1.7"
-    >
-      <path d="M21 12H3m8-8-8 8 8 8" />
-    </svg>
-    Volver al inicio
-  </a>
+  <nav aria-label="Navegación del grupo">
+    <a routerLink="/" class="back">
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.7"
+      >
+        <path d="M21 12H3m8-8-8 8 8 8" />
+      </svg>
+      Volver al inicio
+    </a>
+    <a routerLink="/combat" class="back">
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.7"
+      >
+        <use href="combat/icons.svg#swords" />
+      </svg>
+      Entrenamiento
+    </a>
+  </nav>
 
   <header>
     <h1>Mi grupo</h1>

@@ -1,7 +1,7 @@
 import { Component, computed, input } from '@angular/core';
 import type { Character } from '../../models/party.model';
 import { CharacterAttributes } from '../character-attributes/character-attributes';
-import { classPresentation } from './class-presentation';
+import { classPresentation } from '../../../../shared/class-presentation';
 
 @Component({
   selector: 'app-character-card',

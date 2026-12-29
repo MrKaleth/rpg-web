@@ -1,0 +1,24 @@
+<section aria-label="Iniciativa" [class.rolling]="rolling()">
+  <h2 class="small-caps">
+    <svg aria-hidden="true" viewBox="0 0 24 24"><use href="combat/icons.svg#dice" /></svg>
+    Iniciativa
+  </h2>
+  <ol>
+    @for (id of state().initiativeOrder; track id) {
+      @let actor = state().combatants[id];
+      <li
+        [attr.aria-current]="id === state().activeCombatantId ? 'step' : null"
+        [class.defeated]="!actor.currentHp"
+        [class.enemy]="actor.side === 'ENEMY'"
+      >
+        <img [src]="identity(actor).portrait" width="38" height="38" alt="" />
+        <span class="sr-only">{{ actor.side === 'ENEMY' ? 'Enemigo' : 'Aliado' }}</span>
+        <span>{{ actor.name }}</span>
+        @if (!actor.currentHp) {
+          <span class="lost">Caído</span>
+        }
+        <strong><span class="sr-only">Iniciativa </span>{{ actor.initiative }}</strong>
+      </li>
+    }
+  </ol>
+</section>

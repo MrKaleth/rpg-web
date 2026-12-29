@@ -1,0 +1,20 @@
+<header>
+  <a routerLink="/party"
+    ><svg aria-hidden="true" viewBox="0 0 24 24"><use href="combat/icons.svg#arrow" /></svg>Mi
+    grupo</a
+  >
+  @if (encounter()) {
+    <div class="title">
+      <h1>{{ encounter() }}</h1>
+      <p class="small-caps">Ronda {{ round() }}</p>
+    </div>
+  }
+  <div role="group" aria-label="Velocidad de reproducción">
+    <svg aria-hidden="true" viewBox="0 0 24 24"><use href="combat/icons.svg#speed" /></svg>
+    @for (mode of modes; track mode) {
+      <button type="button" [attr.aria-pressed]="mode === speed()" (click)="speedChange.emit(mode)">
+        {{ mode === 'instant' ? 'Instantáneo' : '×' + mode }}
+      </button>
+    }
+  </div>
+</header>

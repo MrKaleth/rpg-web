@@ -1,0 +1,59 @@
+<section aria-labelledby="turn">
+  <div class="turn">
+    <h2 id="turn">Turno de {{ actor().name }}</h2>
+    @for (resource of resources(); track resource.id) {
+      <span>{{ resource.label }} · {{ resource.current }}/{{ resource.max }}</span>
+    }
+  </div>
+  <div class="choices">
+    @for (use of abilities(); track use.abilityId) {
+      <button
+        type="button"
+        class="secondary ability"
+        [attr.aria-pressed]="selected()?.abilityId === use.abilityId"
+        (click)="choose.emit(use.abilityId)"
+      >
+        <svg aria-hidden="true" viewBox="0 0 24 24">
+          <use [attr.href]="'combat/icons.svg#' + icons[use.ability.category]" />
+        </svg>
+        {{ use.ability.name }}
+      </button>
+    }
+    @if (canEndTurn()) {
+      <button
+        type="button"
+        class="secondary end-turn"
+        [attr.aria-pressed]="ending()"
+        (click)="endTurn.emit()"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true"><use href="combat/icons.svg#next" /></svg
+        >Finalizar turno
+      </button>
+    }
+  </div>
+  <div class="decision">
+    <div aria-live="polite" aria-atomic="true">
+      <p id="decision">{{ instruction() }}</p>
+      @if (selected(); as use) {
+        <p id="description">
+          {{ use.ability.description }} <b>{{ cost(use.ability) }}</b>
+        </p>
+      }
+    </div>
+    @if (selected() || ending()) {
+      <div class="confirmations">
+        <button type="button" class="secondary" (click)="cancelSelection.emit()">Cancelar</button>
+        @if (canConfirm()) {
+          <button
+            type="button"
+            class="primary confirm"
+            [attr.aria-describedby]="selected() ? 'decision description' : 'decision'"
+            (click)="confirm.emit()"
+          >
+            Confirmar
+          </button>
+        }
+      </div>
+    }
+  </div>
+</section>

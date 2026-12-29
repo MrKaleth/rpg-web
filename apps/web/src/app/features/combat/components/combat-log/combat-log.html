@@ -1,0 +1,51 @@
+<aside aria-labelledby="log-title">
+  <header>
+    <h2 id="log-title">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><use href="combat/icons.svg#book" /></svg>
+      Registro de combate
+    </h2>
+    <button
+      type="button"
+      aria-controls="combat-history"
+      [attr.aria-expanded]="expanded()"
+      (click)="expanded.set(!expanded())"
+    >
+      {{ expanded() ? 'Cerrar' : 'Abrir' }}<span class="sr-only"> el registro</span>
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m5 9 7 7 7-7" /></svg>
+    </button>
+  </header>
+  <div
+    #history
+    id="combat-history"
+    role="region"
+    aria-label="Acontecimientos de esta sesión"
+    tabindex="0"
+    [class.expanded]="expanded()"
+    (scroll)="rememberPosition()"
+  >
+    @if (entries().length) {
+      <ol>
+        @for (entry of entries(); track entry.id) {
+          <li [attr.data-kind]="entry.kind">
+            @if (entry.detail) {
+              <details (toggle)="rememberPosition()">
+                <summary>
+                  {{ entry.message }}
+                  <span class="sr-only">. Detalles</span>
+                  <svg aria-hidden="true" viewBox="0 0 24 24">
+                    <use href="combat/icons.svg#dice" />
+                  </svg>
+                </summary>
+                <p>{{ entry.detail }}</p>
+              </details>
+            } @else {
+              <span>{{ entry.message }}</span>
+            }
+          </li>
+        }
+      </ol>
+    } @else {
+      <p class="empty">Aquí aparecerán los acontecimientos de esta sesión.</p>
+    }
+  </div>
+</aside>

@@ -1,0 +1,13 @@
+<section [class.defeat]="outcome() === 'DEFEAT'">
+  <div>
+    <h2>{{ outcome() === 'VICTORY' ? 'Victoria' : 'Derrota' }}</h2>
+    @if (survivors()) {
+      <p>Siguen en pie · {{ survivors() }}</p>
+    } @else {
+      <p>Todo el grupo ha caído.</p>
+    }
+  </div>
+  <button class="primary" type="button" [disabled]="starting()" (click)="start.emit()">
+    {{ starting() ? 'Iniciando combate…' : 'Iniciar otro combate' }}
+  </button>
+</section>

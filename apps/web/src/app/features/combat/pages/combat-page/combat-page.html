@@ -1,0 +1,121 @@
+<main>
+  @let view = playback.displayState();
+  @let phase = store.phase();
+  @let combat = store.confirmedCombat();
+  <app-combat-header
+    [encounter]="combat?.encounter?.name"
+    [round]="view?.round"
+    [speed]="playback.speed()"
+    (speedChange)="playback.setSpeed($event)"
+  />
+  <div class="sr-only" aria-live="polite" aria-atomic="true">{{ status() }}</div>
+  @if (store.notice(); as notice) {
+    <p class="notice" role="status">{{ notice }}</p>
+  }
+  @if (store.error(); as error) {
+    <div class="failure notice">
+      <p role="alert">{{ error }}</p>
+      @if (store.canRetry()) {
+        <button type="button" class="secondary" (click)="store.retry()">Reintentar conexión</button>
+      }
+      @if (store.canSync()) {
+        <button type="button" class="secondary" (click)="store.sync()">Actualizar combate</button>
+      }
+      @if (phase === 'error' && route.snapshot.queryParamMap.has('id')) {
+        <a routerLink="/combat">Consultar combate activo</a>
+      }
+    </div>
+  }
+  @if (view && combat) {
+    <app-initiative-bar [state]="view" [rolling]="playback.cue()?.kind === 'initiative'" />
+    <div class="arena">
+      <div class="battle">
+        <div class="field">
+          @for (team of [enemies(), allies()]; track $index) {
+            @if (!$first) {
+              <div class="divider" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><use href="combat/icons.svg#swords" /></svg>
+              </div>
+            }
+            <section [attr.aria-label]="$first ? 'Enemigos' : 'Aliados'">
+              @for (unit of team; track unit.id) {
+                <app-combatant-card
+                  [actor]="unit"
+                  [active]="view.activeCombatantId === unit.id"
+                  [targeting]="!!store.selectedAbility()"
+                  [area]="area()"
+                  [selectable]="store.selectableTargets().includes(unit.id)"
+                  [selected]="
+                    store.selectedTargetId() === unit.id ||
+                    store.highlightedTargets().includes(unit.id)
+                  "
+                  [cue]="playback.cue()"
+                  (choose)="store.selectTarget($event)"
+                />
+              }
+            </section>
+          }
+        </div>
+        @if (store.isFinished() && combat.state.outcome) {
+          <app-combat-result
+            [outcome]="combat.state.outcome"
+            [allies]="allies()"
+            [starting]="store.isStarting()"
+            (start)="store.createCombat()"
+          />
+        } @else if (store.canAct() && actor(); as current) {
+          <app-combat-action-panel
+            [actor]="current"
+            [abilities]="store.abilities()"
+            [selected]="store.selectedAbility()"
+            [target]="target()"
+            [ending]="store.endTurnPending()"
+            [canConfirm]="store.canConfirm()"
+            [canEndTurn]="store.canEndTurn()"
+            (choose)="choose($event)"
+            (cancelSelection)="cancel()"
+            (confirm)="store.confirm()"
+            (endTurn)="choose()"
+          />
+        } @else {
+          <div class="context">
+            @if (store.canSkipPlayback()) {
+              <p>{{ playback.message() }}</p>
+              <span>{{
+                playback.speed() === 'instant' ? 'Instantáneo' : '×' + playback.speed()
+              }}</span>
+              <button class="secondary skip" type="button" (click)="playback.skip()">
+                Omitir<svg aria-hidden="true" viewBox="0 0 24 24">
+                  <use href="combat/icons.svg#next" />
+                </svg>
+              </button>
+            } @else if (phase === 'error') {
+              <p>Último estado conocido. Pendiente de actualización.</p>
+            } @else {
+              <p>{{ status() }}</p>
+            }
+          </div>
+        }
+      </div>
+      <app-combat-log [entries]="playback.log()" />
+    </div>
+  } @else if (phase === 'idle' || store.isStarting()) {
+    <section class="training">
+      <div class="seal"><img src="party/fighter.svg" width="180" height="180" alt="" /></div>
+      <p class="small-caps">Campo de entrenamiento</p>
+      <h1>Patrulla de goblins</h1>
+      <p>Dos goblins guardan el paso. Dirige a tu grupo por turnos y derrota a la patrulla.</p>
+      <button
+        type="button"
+        class="primary"
+        [disabled]="store.isStarting()"
+        (click)="store.createCombat()"
+      >
+        <svg aria-hidden="true" viewBox="0 0 24 24"><use href="combat/icons.svg#swords" /></svg>
+        {{ store.isStarting() ? 'Iniciando combate…' : 'Iniciar combate' }}
+      </button>
+    </section>
+  } @else if (phase !== 'error') {
+    <p class="notice loading">{{ status() }}</p>
+  }
+</main>

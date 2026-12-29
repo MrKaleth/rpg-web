@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180" stroke-linejoin="round">
+  <defs>
+    <linearGradient id="moss" x2=".35" y2="1">
+      <stop stop-color="#dfd578"/><stop offset=".45" stop-color="#96ad50"/><stop offset="1" stop-color="#405234"/>
+    </linearGradient>
+    <linearGradient id="leather" x2=".15" y2="1">
+      <stop stop-color="#fb9949"/><stop offset=".42" stop-color="#be472b"/><stop offset="1" stop-color="#4c1d26"/>
+    </linearGradient>
+    <linearGradient id="bronze" x2=".5" y2="1">
+      <stop stop-color="#ffdf91"/><stop offset=".5" stop-color="#a6592e"/><stop offset=".7" stop-color="#f8a844"/><stop offset="1" stop-color="#74392b"/>
+    </linearGradient>
+    <g id="ear">
+      <path d="M62 65 6 45l15 42 17 14 29-8" fill="url(#moss)" stroke="#251822" stroke-width="4"/>
+      <path d="m12 51 18 27 9-3 9 17 8-20Z" fill="#60412d"/>
+      <path d="m12 51 33 23-6 1-9 3Z" fill="#a8673b"/>
+      <path d="M37 89c10-4 12 18 3 19-8 1-11-10-8-16" fill="none" stroke="#382124" stroke-width="8"/>
+      <path d="M37 89c10-4 12 18 3 19-8 1-11-10-8-16" fill="none" stroke="url(#bronze)" stroke-width="5"/>
+    </g>
+    <g id="eye">
+      <path fill="#313026" d="M46 57 85 79l-9 15-22-9 10 10-17-4Z"/>
+      <path fill="#ffc047" d="M54 68q6 23 25 14Z"/>
+      <path d="m66 74 1 10 5-7Z" fill="#4a1717"/>
+      <path d="m49 56 33 16 4 8-31-15Z" fill="#d2cd6b"/>
+      <path d="m47 86 21 16-9 14-9-13Z" fill="#bed169"/>
+      <path d="m59 128-3-20 12 16-2 7Z" fill="#ffe5b7" stroke="#382220" stroke-width="2"/>
+    </g>
+  </defs>
+  <path d="m21 140 18-21 25-8 37 10 25-5 28 27-27 4 5 14-43 12-45-14 3-12Z" fill="url(#leather)" stroke="#291723" stroke-width="4"/>
+  <use href="#ear"/><use href="#ear" transform="translate(180) scale(-1 1)"/>
+  <path d="M40 56Q38 17 90 18q52 0 50 38l-6 45-11 13-4 20-29 17-28-15-6-21-10-11Z" fill="url(#moss)" stroke="#212021" stroke-width="4"/>
+  <path d="m90 51 46 3-6 47-11 12-2 19-27 15Z" fill="#171c26" opacity=".21"/>
+  <path d="m54 108 24 9 26-1 21-9-20 20-27 2Z" fill="#281720"/>
+  <use href="#eye"/><use href="#eye" transform="translate(180) scale(-1 1)"/>
+  <path d="m84 75-14 28 19 7 19-9-11-24-3 21-5 6-8-6Z" fill="#4b582c"/>
+  <path d="m87 73-9 23 10 6 4-32Z" fill="#e1dc83"/>
+  <path d="M33 59 44 31 71 9l42 3 24 16 11 31-59-10Z" fill="url(#leather)" stroke="#342026" stroke-width="4"/>
+  <path d="m40 47 28-24 34-6 29 10-32-3Z" fill="#ffb766" opacity=".63"/>
+  <path d="m36 49 53-13 54 11 7 15-61-10-61 11Z" fill="url(#bronze)" stroke="#391e20" stroke-width="3"/>
+  <path d="m90 26 14 16-14 19-14-19Z" fill="#ffc967" stroke="#351a24" stroke-width="3"/>
+  <path d="m90 33 7 9-7 12-6-12Z" fill="#aa2b20"/>
+</svg>
