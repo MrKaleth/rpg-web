@@ -1,3 +1,39 @@
+export { createCombat } from './combat/create-combat.js';
+export { advanceCombat, MAX_ADVANCE_STEPS } from './combat/advance-combat.js';
+export { executeAction } from './combat/execute-action.js';
+export { getAvailableActions } from './combat/get-available-actions.js';
+export {
+  combatActionSchema,
+  type CombatAction,
+  type CombatContext,
+} from './combat/combat-action.js';
+export type { CombatEvent } from './combat/combat-event.js';
+export type { CombatErrorCode, CombatResult } from './combat/combat-result.js';
+export type { DiceRoller, DiceExpression } from './dice/dice.js';
+export {
+  abilityDefinitionSchema,
+  type AbilityDefinition,
+  type AbilityId,
+  type Attribute,
+  type DamageType,
+  type EffectDefinition,
+  type EffectId,
+  type ResourceId,
+} from './schemas/ability.js';
+export {
+  combatSnapshotSchema,
+  type ActionEconomy,
+  type ActiveEffect,
+  type CharacterId,
+  type Combatant,
+  type CombatantId,
+  type CombatantInput,
+  type CombatOutcome,
+  type CombatPhase,
+  type CombatSnapshot,
+  type CombatState,
+} from './schemas/combat-state.js';
+
 export function getEngineInfo() {
   return { name: '@rpg/engine' };
 }

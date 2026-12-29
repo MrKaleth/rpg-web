@@ -2,7 +2,7 @@
 
 RPG web de gestión de grupo y combate PvE por turnos inspirado en el SRD 5.2.1 de D&D 2024. El grupo incluye al protagonista y a compañeros reclutables. La progresión de referencia es de 20 niveles y el combate se desarrolla sin tablero táctico.
 
-Avanza por hitos hacia una primera experiencia jugable de principio a fin (vertical slice). Respeta el alcance del hito en curso. El Hito 3 permite consultar el grupo en modo de solo lectura. El motor de combate corresponde al Hito 4.
+Avanza por hitos hacia una primera experiencia jugable de principio a fin (vertical slice). Respeta el alcance del hito en curso. El Hito 4 incluye el motor de combate independiente y sus pruebas. La integración de combates en NestJS y PostgreSQL corresponde al Hito 5.
 
 ## Arquitectura y límites
 
@@ -21,19 +21,16 @@ Avanza por hitos hacia una primera experiencia jugable de principio a fin (verti
 ## Persistencia
 
 - Usa la CLI local de `@rpg/api` mediante los scripts raíz. Mantén alineados Prisma, Client y el adaptador en la versión 7. El cliente ESM de `apps/api/src/generated/prisma/` se regenera con `npm run db:generate` y queda fuera de Git.
-- Tras `npm run db:format` y `npm run db:validate`, crea borradores con `npm run db:migrate:dev -- --name nombre --create-only`. Revisa los índices parciales y `CHECK` de [la guía de persistencia](docs/database.md). Versiona el SQL y conserva intactas las migraciones aplicadas.
+- Tras `npm run db:format` y `npm run db:validate`, crea borradores con `npm run db:migrate:dev -- --name nombre --create-only`. Documenta el SQL manual para índices parciales y restricciones en [la guía de persistencia](docs/database.md). Versiona el SQL y conserva intactas las migraciones aplicadas.
 - Comprueba el destino local. Aplica migraciones existentes con `npm run db:migrate:deploy`, verifica `npm run db:migrate:status` y `npm run db:migrate:diff`. Los datos de desarrollo se crean explícitamente con `npm run db:seed`. Usa `npm run db:check` para leer el estado y `npm run test:db` para probar la integridad con rollback. Mantén `npm test` independiente de PostgreSQL.
 
-## Decisiones previstas para el dominio
+## Motor de combate
 
-Aplica estas decisiones al llegar al hito correspondiente.
-
-- Separa el `Character` persistente del `Combatant` temporal. Define el contenido estático en TypeScript o JSON.
-- Guarda snapshots de combate en PostgreSQL como JSONB y valídalos con Zod. Usa `version` para la concurrencia optimista y `schemaVersion` para la versión de la estructura.
-- Documenta las migraciones SQL manuales que requieran las restricciones o los índices parciales.
-- Diseña un motor determinista con aleatoriedad inyectable. Separa `CombatState`, `CombatAction` y `CombatEvent`. Evita Event Sourcing y lenguajes de reglas personalizados.
-- La API pública prevista incluye `createCombat()`, `executeAction()`, `advanceCombat()` y `getAvailableActions()`. Limita los pasos de `advanceCombat()` para evitar bucles infinitos.
-- Permite ampliar la economía de acciones con acciones adicionales y reacciones. Declara las habilidades mediante `AbilityDefinition` y distingue la definición de un efecto (`EffectDefinition`) de su instancia activa (`ActiveEffect`).
+- Consulta la [guía del motor](docs/combat-engine.md). Separa el `Character` persistente del `Combatant` temporal y distingue estado, intenciones y eventos. Evita Event Sourcing y lenguajes de reglas personalizados.
+- Conserva las entradas inmutables e inyecta el catálogo y `DiceRoller` mediante `CombatContext`. Usa `createCombat()`, `executeAction()`, `advanceCombat()` y `getAvailableActions()`. Respeta el límite de 100 pasos automáticos por llamada.
+- Define el contenido estático en TypeScript o JSON mediante `AbilityDefinition`. Distingue `EffectDefinition` de `ActiveEffect`. Comparte las reglas de objetivos, costes y resolución entre jugador e IA. Mantén la economía de acciones ampliable.
+- Valida snapshots con `combatSnapshotSchema.safeParse()` solo en `AWAITING_ACTION` o `FINISHED`. Para el Hito 5, guarda en JSONB el estado con `schemaVersion` y mantén la columna de concurrencia `version` fuera del motor.
+- Ejecuta `npm run test:engine` desde la raíz con datos y dados controlados de `packages/engine/tests/`. Mantén las pruebas independientes de las aplicaciones y de PostgreSQL. La suite está incluida en `npm test`.
 
 ## Convenciones y comprobaciones
 

@@ -2,7 +2,9 @@
 
 RPG web de gestión de grupo y combate PvE por turnos inspirado en el SRD 5.2.1 de D&D 2024. El proyecto sirve para aprender arquitectura full-stack con Angular y NestJS y construir un juego de portfolio ampliable. El primer objetivo jugable será completar una aventura corta con un grupo de personajes.
 
-**Hito 3 · Consulta del grupo.** La pantalla [Mi grupo](http://localhost:4200/party) muestra el oro, los personajes activos y las reservas guardados en PostgreSQL. Angular consulta a NestJS por HTTP. El acceso es provisional, de solo lectura y exclusivo de desarrollo. La página inicial conserva la comprobación de la API y el motor.
+**Hito 4 · Motor de combate.** El [motor de TypeScript](docs/combat-engine.md) permite jugar encuentros completos en memoria con iniciativa, habilidades, recursos, efectos y turnos de enemigos. Tras `npm ci`, ejecuta `npm run test:engine` para probarlo sin iniciar la aplicación ni PostgreSQL. La integración de los combates con la API y la interfaz llegará en los próximos hitos.
+
+La pantalla [Mi grupo](http://localhost:4200/party) muestra el oro, los personajes activos y las reservas guardados en PostgreSQL. Angular consulta a NestJS por HTTP. El acceso es provisional, de solo lectura y exclusivo de desarrollo. La página inicial conserva la comprobación de la API y el motor.
 
 ## Inicio rápido
 
@@ -71,7 +73,7 @@ Navegador → Angular SPA :4200
 | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
 | `apps/web/`        | `@rpg/web` · Angular standalone, Router, SCSS y HttpClient. La ruta inicial representa el resultado de la petición con Signals.    |
 | `apps/api/`        | `@rpg/api` · Monolito modular NestJS. Publica REST bajo `/api` y será la autoridad sobre la partida.                               |
-| `packages/engine/` | `@rpg/engine` · Biblioteca privada de TypeScript puro. Solo exporta la función técnica `getEngineInfo()`.                          |
+| `packages/engine/` | `@rpg/engine` · [Motor PvE](docs/combat-engine.md) con dados inyectables, snapshots validados con Zod y `getEngineInfo()`.         |
 | `apps/api/prisma/` | Esquema, migraciones SQL, seed y verificación de la base de datos.                                                                 |
 | `docs/`            | [Contratos REST](docs/api.md), [modelo y persistencia](docs/database.md) y [comprobaciones de Docker Compose](docs/postgresql.md). |
 
@@ -86,6 +88,7 @@ La raíz contiene los scripts y workspaces en `package.json`, el único `package
 | NestJS y CLI                                 | 12.7.6 y 12.1.0                                                                      |
 | TypeScript y RxJS                            | 6.0.3 y 7.8.2                                                                        |
 | Vitest y Supertest                           | 5.1.2 y 7.3.2                                                                        |
+| Zod en `@rpg/engine`                         | 4.6.7                                                                                |
 | ESLint, Angular ESLint y Prettier            | 10.17.0, 22.9.0 y 3.10.3                                                             |
 | Prisma CLI, Client y adaptador PostgreSQL    | 7.10.0 en los tres paquetes de `@rpg/api`                                            |
 | PostgreSQL nativo, `pg`, `@types/pg` y `tsx` | 17.12, 8.23.1, 8.23.1 y 4.23.16                                                      |
@@ -201,7 +204,8 @@ Ambas respuestas deben coincidir. Para probar **Reintentar**, arranca únicament
 | `npm run build:api`         | Compila motor y API.                                                                        |
 | `npm run build:web`         | Genera la SPA optimizada.                                                                   |
 | `npm run start:api`         | Arranca la API ya compilada.                                                                |
-| `npm test`                  | Compila el motor, comprueba los tipos de la API y ejecuta Vitest en API y web una sola vez. |
+| `npm test`                  | Compila el motor y ejecuta Vitest en los tres workspaces una vez, sin necesitar PostgreSQL. |
+| `npm run test:engine`       | Comprueba los tipos del motor y sus pruebas y ejecuta solo esa suite con Vitest.            |
 | `npm run lint`              | Comprueba TypeScript, configuración JavaScript y plantillas Angular con ESLint.             |
 | `npm run format:check`      | Comprueba el formato con Prettier.                                                          |
 | `npm run format`            | Aplica el formato de Prettier.                                                              |
@@ -234,4 +238,4 @@ Ambas respuestas deben coincidir. Para probar **Reintentar**, arranca únicament
 
 ## Próximos hitos
 
-El Hito 4 abordará el motor de combate y sus pruebas unitarias. Después llegarán la persistencia de combates, la interfaz jugable, la aventura, la progresión, las sesiones y el despliegue.
+El Hito 5 integrará el motor con la API y la persistencia de snapshots JSONB. Después llegarán la interfaz jugable, la aventura, la progresión, las sesiones y el despliegue.

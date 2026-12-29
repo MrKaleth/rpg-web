@@ -13,9 +13,15 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "watch": "tsc -p tsconfig.json --watch --preserveWatchOutput"
+    "watch": "tsc -p tsconfig.json --watch --preserveWatchOutput",
+    "test": "tsc -p tsconfig.test.json && vitest run"
+  },
+  "dependencies": {
+    "zod": "4.6.7"
   },
   "devDependencies": {
-    "typescript": "~6.0.2"
+    "@types/node": "24.19.5",
+    "typescript": "~6.0.2",
+    "vitest": "5.1.2"
   }
 }
