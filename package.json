@@ -1,0 +1,40 @@
+{
+  "name": "rpg-web",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "engines": {
+    "node": "^24.15.0",
+    "npm": "^11.0.0"
+  },
+  "scripts": {
+    "dev": "npm run build:api && concurrently -k -n engine,tsc,api,web \"npm run dev:engine\" \"npm run build:watch -w @rpg/api\" \"npm run start:watch -w @rpg/api\" \"npm run dev:web\"",
+    "dev:api": "npm run build:api && concurrently -k -n engine,tsc,api \"npm run dev:engine\" \"npm run build:watch -w @rpg/api\" \"npm run start:watch -w @rpg/api\"",
+    "dev:web": "npm run start -w @rpg/web",
+    "dev:engine": "npm run watch -w @rpg/engine",
+    "build": "npm run build:api && npm run build:web",
+    "build:api": "npm run build:engine && npm run build -w @rpg/api",
+    "build:web": "npm run build -w @rpg/web",
+    "build:engine": "npm run build -w @rpg/engine",
+    "start:api": "npm run start -w @rpg/api",
+    "lint": "eslint . --max-warnings 0",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "npm run build:engine && npm test -w @rpg/api && npm test -w @rpg/web",
+    "db:up": "docker compose up -d --wait postgres",
+    "db:down": "docker compose down",
+    "db:logs": "docker compose logs -f postgres"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.0",
+    "angular-eslint": "^22.9.0",
+    "concurrently": "^10.1.0",
+    "eslint": "^10.17.0",
+    "prettier": "^3.10.3",
+    "typescript": "~6.0.2",
+    "typescript-eslint": "^8.79.0"
+  }
+}

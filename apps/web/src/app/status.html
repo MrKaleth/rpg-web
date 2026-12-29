@@ -1,0 +1,40 @@
+<main>
+  <header>
+    <img src="mark.svg" alt="" width="44" height="44" />
+    <div>
+      <h1>RPG Web</h1>
+      <p>Estado de los servicios</p>
+    </div>
+  </header>
+
+  <div role="status" aria-live="polite">
+    <dl>
+      <div>
+        <dt>API <code>/api/health</code></dt>
+        <dd [class.ok]="connected()" [class.error]="health.error()">
+          {{ health.isLoading() ? 'Comprobando…' : connected() ? 'Conectada' : 'Sin conexión' }}
+        </dd>
+      </div>
+      <div>
+        <dt>
+          Motor <code>{{ engine() }}</code>
+        </dt>
+        <dd [class.ok]="engine()">
+          {{ health.isLoading() ? 'Comprobando…' : engine() ? 'Disponible' : 'Sin verificar' }}
+        </dd>
+      </div>
+    </dl>
+    @if (!health.isLoading() && !connected()) {
+      <p class="error">
+        No se pudo conectar con la API. Comprueba que el servidor esté en marcha y vuelve a
+        intentarlo.
+      </p>
+    }
+  </div>
+  <button type="button" (click)="health.reload()" [disabled]="health.isLoading()">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+      <path d="M20 11a8 8 0 1 0-2 6.3M20 4v7h-7" />
+    </svg>
+    Volver a comprobar
+  </button>
+</main>
