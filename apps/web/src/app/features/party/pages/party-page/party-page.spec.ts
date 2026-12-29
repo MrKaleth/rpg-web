@@ -1,0 +1,113 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { characterFixture, partyFixture } from '../../testing/party.fixture';
+import { PartyPage } from './party-page';
+
+describe('PartyPage', () => {
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+    });
+  });
+
+  afterEach(() => TestBed.inject(HttpTestingController).verify());
+
+  function render() {
+    const fixture = TestBed.createComponent(PartyPage);
+    const page: HTMLElement = fixture.nativeElement;
+    const http = TestBed.inject(HttpTestingController);
+    fixture.detectChanges();
+    const request = http.expectOne({ method: 'GET', url: '/api/party' });
+    return { fixture, page, http, request };
+  }
+
+  it('renders the group, slot zero, protagonist, statistics and all six attributes', async () => {
+    const { fixture, page, request } = render();
+    expect(page.textContent).toContain('Cargando grupo');
+    expect(page.textContent).not.toContain('todavía no contiene');
+    request.flush(partyFixture);
+    await fixture.whenStable();
+    const card = page.querySelector('article');
+    expect(page.querySelector('h2')?.textContent).toContain(partyFixture.name);
+    expect(page.textContent).toContain('73 de oro');
+    expect(page.textContent).toContain('1 activo');
+    expect(page.querySelector('a')?.getAttribute('href')).toBe('/');
+    expect(page.textContent).not.toContain('En reserva');
+    expect(card?.querySelector('h3')?.textContent).toBe('Vera');
+    for (const text of ['Posición 0', 'Protagonista', 'Guerrero', 'Nivel 4']) {
+      expect(card?.textContent).toContain(text);
+    }
+    const labels = Array.from(page.querySelectorAll('dt'), (dt) => dt.textContent.trim());
+    const values = Array.from(page.querySelectorAll('dd'), (dd) => Number(dd.textContent));
+    expect(labels).toEqual(['PG máximos', 'Experiencia', 'FUE', 'DES', 'CON', 'INT', 'SAB', 'CAR']);
+    expect(values).toEqual([35, 1280, 17, 11, 15, 9, 13, 8]);
+  });
+
+  it('preserves active order and places reserves and unknown classes in the correct section', async () => {
+    const { fixture, page, request } = render();
+    const companion = { ...characterFixture, isProtagonist: false, partySlot: null };
+    request.flush({
+      ...partyFixture,
+      characters: [
+        characterFixture,
+        { ...companion, id: 'a', name: 'Alba', classId: 'cleric', partySlot: 4 },
+        { ...companion, id: 'b', name: 'Biel', classId: 'wizard' },
+        { ...companion, id: 'c', name: 'Cora', classId: 'unknown-id' },
+      ],
+    });
+    await fixture.whenStable();
+    const [active, reserve] = page.querySelectorAll('section');
+    expect(page.textContent).toContain('2 activos');
+    expect(Array.from(active.querySelectorAll('h3'), (h) => h.textContent)).toEqual([
+      'Vera',
+      'Alba',
+    ]);
+    expect(active.textContent).toContain('Clérigo');
+    expect(reserve.querySelector('h2')?.textContent).toBe('En reserva');
+    expect(reserve.textContent).toContain('Mago');
+    expect(reserve.textContent).toContain('Clase desconocida');
+    expect(reserve.textContent).not.toMatch(/Posición|Protagonista|unknown-id/);
+  });
+
+  it('keeps the summary visible when the party is empty', async () => {
+    const { fixture, page, request } = render();
+    request.flush({ ...partyFixture, characters: [] });
+    await fixture.whenStable();
+    expect(page.textContent).toContain(partyFixture.name);
+    expect(page.textContent).toContain('0 activos');
+    expect(page.textContent).toContain('todavía no contiene personajes');
+    expect(page.querySelector('article')).toBeNull();
+    expect(page.textContent).not.toContain('En reserva');
+  });
+
+  it.each([
+    [404, 'DEV_USER_NOT_FOUND', 'datos iniciales'],
+    [404, 'PARTY_NOT_FOUND', 'no tienes un grupo'],
+    [403, 'DEV_ACCESS_DISABLED', 'solo está disponible en desarrollo'],
+    [503, 'DATABASE_UNAVAILABLE', 'no están disponibles'],
+  ] as const)('shows a safe message for HTTP %i with %s', async (status, code, message) => {
+    const { fixture, page, request } = render();
+    request.flush({ code, message: 'Internal details' }, { status, statusText: 'Error' });
+    await fixture.whenStable();
+    expect(page.querySelector('[role="alert"]')?.textContent).toContain(message);
+    expect(page.textContent).not.toContain('Internal details');
+    expect(page.querySelector('a')?.getAttribute('href')).toBe('/');
+    expect(page.querySelector('article')).toBeNull();
+  });
+
+  it('allows a retry after an outage without leaving an error or creating duplicate requests', async () => {
+    const { fixture, page, request, http } = render();
+    request.flush(null, { status: 502, statusText: 'Bad Gateway' });
+    await fixture.whenStable();
+    expect(page.querySelector('button')?.textContent).toBe('Reintentar');
+    page.querySelector('button')?.click();
+    fixture.detectChanges();
+    expect(page.textContent).toContain('Cargando grupo');
+    http.expectOne('/api/party').flush(partyFixture);
+    await fixture.whenStable();
+    expect(page.querySelector('[role="alert"]')).toBeNull();
+    expect(page.textContent).toContain('Vera');
+  });
+});

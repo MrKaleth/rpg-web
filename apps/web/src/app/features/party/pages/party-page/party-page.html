@@ -1,0 +1,109 @@
+<main>
+  <a routerLink="/" class="back">
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.7"
+    >
+      <path d="M21 12H3m8-8-8 8 8 8" />
+    </svg>
+    Volver al inicio
+  </a>
+
+  <header>
+    <h1>Mi grupo</h1>
+    @if (store.party(); as party) {
+      @let active = store.activeCharacters().length;
+      <div class="summary">
+        <h2>
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-linejoin="round"
+            stroke-width="1.6"
+          >
+            <path d="M4 22V2m1 2c5-5 10 5 16 0v11c-6 5-11-5-16 0" />
+          </svg>
+          {{ party.name }}
+        </h2>
+        <span>
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.65"
+            stroke-linecap="round"
+          >
+            <circle cx="9" cy="8" r="3.5" />
+            <path d="M2 20v-1a7 5 0 0 1 14 0v1m0-15a3.5 3.5 0 0 1 0 6.5M18 15q4 1 4 5" />
+          </svg>
+          {{ active }} {{ active === 1 ? 'activo' : 'activos' }}
+        </span>
+        <span>
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+          >
+            <ellipse cx="9" cy="12" rx="7" ry="3" />
+            <path
+              d="M2 12v6a7 3 0 0 0 14 0v-6M2 15a7 3 0 0 0 14 0M8 6v3m14-3v8q0 2-6 3M22 10q0 2-6 3"
+            />
+            <ellipse cx="15" cy="6" rx="7" ry="3" />
+          </svg>
+          {{ party.gold }} de oro
+        </span>
+      </div>
+    }
+  </header>
+
+  @if (store.loading()) {
+    <p class="notice loading" role="status">Cargando grupo…</p>
+  } @else if (store.error(); as error) {
+    <div class="notice" role="alert">
+      <p>{{ messages[error] }}</p>
+      @if (error !== 'DEV_ACCESS_DISABLED') {
+        <button type="button" (click)="store.retry()">Reintentar</button>
+      }
+    </div>
+  } @else if (store.party(); as party) {
+    @if (party.characters.length === 0) {
+      <p class="notice" role="status">Tu grupo todavía no contiene personajes.</p>
+    }
+    @if (store.activeCharacters().length) {
+      <section aria-label="Personajes activos" class="cards">
+        @for (character of store.activeCharacters(); track character.id) {
+          <app-character-card [character]="character" />
+        }
+      </section>
+    }
+    @if (store.reserveCharacters().length) {
+      <section aria-labelledby="reserve">
+        <h2 id="reserve">En reserva</h2>
+        <div class="cards">
+          @for (character of store.reserveCharacters(); track character.id) {
+            <app-character-card [character]="character" />
+          }
+        </div>
+      </section>
+    }
+  }
+
+  <div class="ornament" aria-hidden="true">
+    <svg viewBox="0 0 88 30" fill="none" stroke="currentColor">
+      <path d="m44 1 4 10 10 4-10 4-4 10-4-10-10-4 10-4Z" />
+      <path
+        d="m44 8 2 5 5 2-5 2-2 5-2-5-5-2 5-2Zm-25 4 3 3-3 3-3-3Zm50 0 3 3-3 3-3-3Z"
+        fill="currentColor"
+      />
+      <path d="M0 15h13m62 0h13M25 15h6m26 0h6" />
+    </svg>
+  </div>
+</main>

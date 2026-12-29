@@ -15,6 +15,7 @@
     "start:watch": "node --watch dist/main.js",
     "pretest": "npm run db:generate",
     "test": "tsc --noEmit && vitest run",
+    "pretest:db": "npm run db:generate",
     "test:db": "tsx test/run-integrity.ts"
   },
   "dependencies": {

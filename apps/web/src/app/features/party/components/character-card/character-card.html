@@ -1,0 +1,54 @@
+@let hero = character();
+<article [attr.data-class]="role().emblem">
+  <div class="banner">
+    <div class="insignia">
+      @if (hero.partySlot !== null) {
+        <span class="slot">Posición {{ hero.partySlot }}</span>
+      }
+      @if (hero.isProtagonist) {
+        <span class="protagonist">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor">
+            <path d="m2 6 6 4 4-7 4 7 6-4-3 11H5Zm3 13h14v2H5Z" />
+          </svg>
+          Protagonista
+        </span>
+      }
+    </div>
+    @if (role().emblem !== 'unknown') {
+      <img [src]="'party/' + role().emblem + '.svg'" width="144" height="144" alt="" />
+    } @else {
+      <span class="monogram" aria-hidden="true">{{ hero.name.slice(0, 1) }}</span>
+    }
+  </div>
+  <div class="sheet">
+    <h3>{{ hero.name }}</h3>
+    <p class="class-line">
+      {{ role().label }} <span aria-hidden="true"></span> Nivel {{ hero.level }}
+    </p>
+    <dl class="stats">
+      <div>
+        <dt><abbr title="Puntos de golpe máximos">PG máximos</abbr></dt>
+        <dd>
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="#e27e7f">
+            <path d="M12 21 3.2 12.2a5.9 5.9 0 0 1 8.3-8.3l.5.6.5-.6a5.9 5.9 0 0 1 8.3 8.3Z" />
+            <path fill="#fcb4a5" d="M4.6 9a3.7 3.7 0 0 1 5.1-3.6Q6 6 4.6 9Z" />
+          </svg>
+          {{ hero.maxHp }}
+        </dd>
+      </div>
+      <div>
+        <dt>Experiencia</dt>
+        <dd [class.long]="hero.experience >= 1000000">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="#95b9f1">
+            <path
+              d="M10 2.5 13 10l7.5 3-7.5 3-3 7-3-7-7-3 7-3Zm9-2 1.4 3.6L24 5.5l-3.6 1.4L19 10.5l-1.4-3.6L14 5.5l3.6-1.4Z"
+            />
+            <path fill="#ebf2ff" d="M10 6v7H4l4-2Z" />
+          </svg>
+          {{ hero.experience }}
+        </dd>
+      </div>
+    </dl>
+    <app-character-attributes [attributes]="hero.attributes" />
+  </div>
+</article>

@@ -1,12 +1,13 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { Status } from './status';
 
 describe('Status', () => {
   beforeEach(() => {
     TestBed.configureTestingModule({
-      providers: [provideHttpClient(), provideHttpClientTesting()],
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
     });
   });
 
@@ -27,6 +28,7 @@ describe('Status', () => {
     request.flush({ status: 'ok', engine: { name: 'test-engine' } });
     await fixture.whenStable();
     expect(page.querySelector('h1')?.textContent).toBe('RPG Web');
+    expect(page.querySelector('a')?.getAttribute('href')).toBe('/party');
     expect(page.textContent).toContain('Conectada');
     expect(page.textContent).toContain('test-engine');
     expect(page.textContent).toContain('Disponible');

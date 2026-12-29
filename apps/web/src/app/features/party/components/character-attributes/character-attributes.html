@@ -1,0 +1,11 @@
+<h4>Atributos</h4>
+<dl>
+  @for (label of labels; track label.key) {
+    <div>
+      <dt>
+        <abbr [title]="label.name" [attr.aria-label]="label.name">{{ label.short }}</abbr>
+      </dt>
+      <dd>{{ attributes()[label.key] }}</dd>
+    </div>
+  }
+</dl>

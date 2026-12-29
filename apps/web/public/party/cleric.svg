@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180" fill="none">
+  <defs>
+    <linearGradient id="gold" x2=".35" y2="1">
+      <stop stop-color="#fff9cd"/><stop offset=".28" stop-color="#ebc47c"/>
+      <stop offset=".46" stop-color="#9f7243"/><stop offset=".58" stop-color="#ffdc8a"/>
+      <stop offset=".9" stop-color="#96643c"/><stop offset="1" stop-color="#ffe9ac"/>
+    </linearGradient>
+    <linearGradient id="wing" x2=".7" y2="1">
+      <stop stop-color="#fffdeb"/><stop offset=".52" stop-color="#b2c9b9"/>
+      <stop offset=".74" stop-color="#50817d"/><stop offset="1" stop-color="#13363c"/>
+    </linearGradient>
+    <g id="feathers" stroke="#182931" stroke-width="2" stroke-linejoin="round">
+      <path d="M75 85C45 80 36 56 10 46c1 31 16 59 41 65l15 2 14-10Z" fill="url(#gold)"/>
+      <path d="M76 84C42 69 37 52 4 41c13 28 29 44 58 54Z" fill="url(#wing)"/>
+      <path d="M66 91C33 83 21 73 9 66c14 25 28 32 59 36Z" fill="url(#wing)"/>
+      <path d="M69 101C43 98 32 94 18 89c13 16 24 23 48 20Z" fill="url(#wing)"/>
+      <path d="M67 107c-9 0-23 3-33 0 13 12 21 14 38 6Z" fill="url(#wing)"/>
+      <path d="M72 114c-9 3-14 6-25 6 10 6 18 7 29-1Z" fill="url(#wing)"/>
+      <path d="M68 79C38 70 39 52 10 46l9 15C7 54 7 50 3 39c28 3 42 17 61 19Z" fill="url(#gold)"/>
+      <path d="M6 41c25 4 38 17 57 19M12 49q18 5 29 18M16 73l20 12m-7 12 16 6" stroke="#fff4cf" stroke-width="1.5"/>
+      <path d="M53 62Q51 76 70 86L59 81Q49 75 53 62Z" fill="#f3be6c"/>
+    </g>
+    <path id="ray" d="m90 27 7 33H83Z" fill="url(#gold)" stroke="#352e26" stroke-width="1.5"/>
+  </defs>
+  <use href="#feathers"/><use href="#feathers" transform="translate(180) scale(-1 1)"/>
+  <path d="m90 8 12 43 21-10-10 21 19 20-30 39-12 50-12-50-30-39 19-20-10-21 21 10Z" fill="url(#gold)" stroke="#392e21" stroke-width="2"/>
+  <path d="m90 14 1 44-9-8Zm0 150V98l9 15Z" fill="#fff5b7"/>
+  <path d="m90 118 5 6-5 23-5-23Z" fill="#1e4a4b" stroke="#54381c"/>
+  <g transform="translate(0 3)">
+    <use href="#ray" transform="rotate(30 90 77)"/><use href="#ray" transform="rotate(-30 90 77)"/>
+    <use href="#ray" transform="rotate(90 90 77)"/><use href="#ray" transform="rotate(-90 90 77)"/>
+    <use href="#ray" transform="rotate(145 90 77)"/><use href="#ray" transform="rotate(-145 90 77)"/>
+  </g>
+  <circle cx="90" cy="80" r="36" fill="#3c3724" stroke="url(#gold)" stroke-width="4"/>
+  <circle cx="90" cy="80" r="30" fill="#153839" stroke="url(#gold)" stroke-width="3"/>
+  <path d="m90 39 10 26 19-8-11 17 22 6-22 8 10 15-18-8-10 28-10-28-18 8 10-15-22-8 22-6-11-17 19 8Z" fill="url(#gold)" stroke="#614228" stroke-width="1.5"/>
+  <path d="m90 40 1 40H51l26-8Zm0 80V80h39l-25 9Z" fill="#fff0b7"/>
+  <path d="m90 58 16 22-16 22-16-22Z" fill="#13504b" stroke="#79502e" stroke-width="2"/>
+  <path d="m90 60 7 17-7 15-14-12Z" fill="#5ee3c3"/>
+  <path d="m90 60 14 20-12-3-16 3Z" fill="#bfffdc"/>
+  <path d="m90 99-14-19 16-3Z" fill="#278c79"/>
+</svg>

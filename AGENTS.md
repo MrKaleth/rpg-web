@@ -2,7 +2,7 @@
 
 RPG web de gestión de grupo y combate PvE por turnos inspirado en el SRD 5.2.1 de D&D 2024. El grupo incluye al protagonista y a compañeros reclutables. La progresión de referencia es de 20 niveles y el combate se desarrolla sin tablero táctico.
 
-Avanza por hitos hacia una primera experiencia jugable de principio a fin (vertical slice). Respeta el alcance del hito en curso. El Hito 2 cubre la persistencia inicial. La consulta del grupo desde Angular corresponde al Hito 3.
+Avanza por hitos hacia una primera experiencia jugable de principio a fin (vertical slice). Respeta el alcance del hito en curso. El Hito 3 permite consultar el grupo en modo de solo lectura. El motor de combate corresponde al Hito 4.
 
 ## Arquitectura y límites
 
@@ -11,6 +11,12 @@ Avanza por hitos hacia una primera experiencia jugable de principio a fin (verti
 - `apps/api` (`@rpg/api`) es un monolito modular NestJS. El backend tiene la autoridad sobre el estado de la partida. Importa el motor por su nombre público `@rpg/engine` y compílalo antes que la API.
 - `packages/engine` (`@rpg/engine`) contiene el motor en TypeScript puro. Centraliza las exportaciones en `src/index.ts`. Mantén el motor independiente de Angular, NestJS, Prisma y cualquier infraestructura.
 - PostgreSQL 17 es la fuente de verdad. Usa el servicio nativo en Windows o Docker Compose como alternativa. La API comparte `PrismaService` con Prisma 7, `PrismaPg` y la configuración `POSTGRES_*` del `.env` raíz. La autenticación del Hito 8 usará sesiones persistentes, cookies HttpOnly, Argon2id y protección CSRF.
+
+## Consulta del grupo
+
+- En `apps/api/src/modules/`, `UsersModule` resuelve el usuario mediante `CurrentUserService` solo con `NODE_ENV=development`. `DEV_USERNAME` vale `dev_player` por defecto. Mantén esta identidad provisional en el servidor hasta incorporar sesiones.
+- `PartyModule` consulta PostgreSQL mediante Prisma, ordena los personajes y devuelve DTO propios en [`GET /api/party`](docs/api.md). El slot 0 es activo. Las reservas llevan `partySlot: null`.
+- Angular carga `features/party` en `/party`. Conserva los modelos HTTP independientes, `PartyApiService` y las señales de `PartyStore` con alcance de página. Para probar el flujo usa `npm run db:check`, `npm run dev` y **Ver mi grupo**. Verifica también `npm run test:db` si cambias la consulta.
 
 ## Persistencia
 

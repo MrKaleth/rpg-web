@@ -1,5 +1,6 @@
 import { httpResource } from '@angular/common/http';
 import { Component, computed } from '@angular/core';
+import { RouterLink } from '@angular/router';
 
 interface HealthResponse {
   status: string;
@@ -8,6 +9,7 @@ interface HealthResponse {
 
 @Component({
   selector: 'app-status',
+  imports: [RouterLink],
   templateUrl: './status.html',
   styleUrl: './status.scss',
 })

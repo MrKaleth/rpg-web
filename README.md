@@ -2,7 +2,7 @@
 
 RPG web de gestión de grupo y combate PvE por turnos inspirado en el SRD 5.2.1 de D&D 2024. El proyecto sirve para aprender arquitectura full-stack con Angular y NestJS y construir un juego de portfolio ampliable. El primer objetivo jugable será completar una aventura corta con un grupo de personajes.
 
-**Hito 2 · Persistencia inicial.** NestJS integra Prisma 7 y PostgreSQL. Una migración crea las cinco tablas de dominio y el seed prepara un grupo de desarrollo. La pantalla técnica de Angular sigue comprobando la API y el motor. La consulta del grupo desde la web corresponde al Hito 3.
+**Hito 3 · Consulta del grupo.** La pantalla [Mi grupo](http://localhost:4200/party) muestra el oro, los personajes activos y las reservas guardados en PostgreSQL. Angular consulta a NestJS por HTTP. El acceso es provisional, de solo lectura y exclusivo de desarrollo. La página inicial conserva la comprobación de la API y el motor.
 
 ## Inicio rápido
 
@@ -31,6 +31,8 @@ npm run dev
 
 Abre [RPG Web](http://localhost:4200/) cuando Angular indique que está listo. Deben aparecer **API · Conectada** y **Motor · Disponible** junto al nombre `@rpg/engine`. Usa **Volver a comprobar** para repetir la petición. Detén los procesos de desarrollo con `Ctrl+C`. Si elegiste Compose, detén PostgreSQL por separado con `npm run db:down`.
 
+Pulsa **Ver mi grupo** o abre [`/party`](http://localhost:4200/party) directamente. Con el seed inicial verás **Dev Party**, 0 de oro y las fichas de Dario, Lyra y Aldren en ese orden. Cada ficha muestra la posición desde 0, la clase, el nivel, los PG máximos, la experiencia y los seis atributos. **En reserva** aparece solo si hay personajes sin posición. **Volver al inicio** regresa a la pantalla técnica.
+
 ### Preparar PostgreSQL
 
 **Windows con PostgreSQL 17.12 nativo.** Comprueba que el servicio esté en marcha y que la carpeta `bin` de PostgreSQL esté en el PATH con `psql --version`. Solo en una instalación nueva, si faltan el rol y la base, créalos con una cuenta administradora. Estos comandos de PowerShell piden las contraseñas de forma interactiva. Usa para el rol la misma contraseña que en el `.env` local.
@@ -54,21 +56,24 @@ En ambos casos, el rol necesita permisos para crear objetos en el esquema `publi
 
 ```text
 Navegador → Angular SPA :4200
-                │ GET /api/health (proxy de desarrollo)
+                │ Proxy de desarrollo
                 ▼
-            NestJS + Express :3000 → @rpg/engine → getEngineInfo()
-                │ PrismaService (conexión bajo demanda)
+            NestJS + Express :3000 → GET /api/health → @rpg/engine
+                │ GET /api/party
+                ▼
+            PartyController → PartyService → CurrentUserService
+                │ Ambas consultas usan PrismaService
                 ▼
             PrismaPg → PostgreSQL :5432 (nativo o Compose)
 ```
 
-| Ruta               | Paquete y responsabilidad                                                                                                       |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/web/`        | `@rpg/web` · Angular standalone, Router, SCSS y HttpClient. La ruta inicial representa el resultado de la petición con Signals. |
-| `apps/api/`        | `@rpg/api` · Monolito modular NestJS. Publica REST bajo `/api` y será la autoridad sobre la partida.                            |
-| `packages/engine/` | `@rpg/engine` · Biblioteca privada de TypeScript puro. Solo exporta la función técnica `getEngineInfo()`.                       |
-| `apps/api/prisma/` | Esquema, migraciones SQL, seed y verificación de la base de datos.                                                              |
-| `docs/`            | [Modelo y persistencia](docs/database.md) y [comprobaciones de Docker Compose](docs/postgresql.md).                             |
+| Ruta               | Paquete y responsabilidad                                                                                                          |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/web/`        | `@rpg/web` · Angular standalone, Router, SCSS y HttpClient. La ruta inicial representa el resultado de la petición con Signals.    |
+| `apps/api/`        | `@rpg/api` · Monolito modular NestJS. Publica REST bajo `/api` y será la autoridad sobre la partida.                               |
+| `packages/engine/` | `@rpg/engine` · Biblioteca privada de TypeScript puro. Solo exporta la función técnica `getEngineInfo()`.                          |
+| `apps/api/prisma/` | Esquema, migraciones SQL, seed y verificación de la base de datos.                                                                 |
+| `docs/`            | [Contratos REST](docs/api.md), [modelo y persistencia](docs/database.md) y [comprobaciones de Docker Compose](docs/postgresql.md). |
 
 La raíz contiene los scripts y workspaces en `package.json`, el único `package-lock.json`, la configuración estricta común en `tsconfig.base.json`, ESLint y Prettier, `.env.example` y `docker-compose.yml`. [AGENTS.md](AGENTS.md) recoge los límites de cada capa y las decisiones futuras.
 
@@ -96,6 +101,7 @@ El archivo [`.env.example`](.env.example) contiene valores de ejemplo exclusivos
 | ------------------- | ------------- | -------------------------------------------------------------------------------------------------- |
 | `NODE_ENV`          | `development` | Entorno de la API.                                                                                 |
 | `API_PORT`          | `3000`        | Puerto de NestJS y destino del proxy de desarrollo.                                                |
+| `DEV_USERNAME`      | `dev_player`  | Usuario consultado por la API en desarrollo. Si falta o está vacío se usa el valor de ejemplo.     |
 | `POSTGRES_HOST`     | `127.0.0.1`   | Dirección para los clientes del equipo. La publicación de Docker queda restringida a esa interfaz. |
 | `POSTGRES_PORT`     | `5432`        | Puerto del equipo que Docker redirige al 5432 del contenedor.                                      |
 | `POSTGRES_USER`     | `rpg_local`   | Usuario inicial de PostgreSQL.                                                                     |
@@ -105,6 +111,14 @@ El archivo [`.env.example`](.env.example) contiene valores de ejemplo exclusivos
 NestJS, la CLI de Prisma y los scripts comparten [la configuración de conexión](apps/api/src/database/database-config.ts). Node carga el archivo raíz desde la ubicación del módulo. La URL se construye en memoria con las cinco variables `POSTGRES_*` y codifica los caracteres especiales. Si la contraseña contiene `#` o espacios, delimítala con comillas simples en `.env`. Evita definir una segunda `DATABASE_URL`.
 
 El proxy de desarrollo se ejecuta en Node y usa únicamente `API_PORT` para construir el destino. Las credenciales de PostgreSQL quedan fuera de la aplicación del navegador. Reinicia los procesos después de cambiar el puerto.
+
+## Consulta del grupo
+
+En `apps/api/src/modules/`, `UsersModule` exporta `CurrentUserService`. Solo con `NODE_ENV=development` resuelve el identificador de `DEV_USERNAME` por nombre. Todos los clientes de esa instancia comparten la misma identidad provisional. El servidor ignora identificadores enviados en cabeceras o parámetros de consulta. Si falta el usuario, comprueba la configuración y los datos del seed. Cambiar `DEV_USERNAME` requiere reiniciar la API.
+
+`PartyModule` atiende `GET /api/party`. `PartyService` consulta por el usuario resuelto y selecciona los campos necesarios del grupo y sus personajes con Prisma. PostgreSQL ordena los activos por posición y las reservas por nombre e identificador. `PartyMapper` agrupa los atributos y entrega el [contrato público](docs/api.md).
+
+Angular carga `apps/web/src/app/features/party/` al entrar en `/party`. `PartyApiService` utiliza la ruta relativa de la API. `PartyStore` mantiene los datos, la carga y los errores con Signals durante la vida de la página. Las listas de activos y reservas se derivan de la respuesta y conservan su orden.
 
 ## Persistencia y migraciones
 
@@ -164,6 +178,15 @@ Ambas deben devolver HTTP 200 con el mismo contenido.
 - Para simular una caída, detén `dev` y lanza solo `npm run dev:web`. La pantalla indicará que la API está sin conexión y el motor sin verificar. Ejecuta `npm run dev:api` en otra terminal y vuelve a comprobar.
 - El endpoint verifica la ejecución del motor. Comprueba PostgreSQL por separado con `npm run db:check`.
 
+Para comprobar la consulta de grupo con la base ya migrada y el seed aplicado, inicia `npm run dev` y ejecuta estos comandos desde otra terminal PowerShell.
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:3000/api/party | ConvertTo-Json -Depth 5
+Invoke-RestMethod http://localhost:4200/api/party | ConvertTo-Json -Depth 5
+```
+
+Ambas respuestas deben coincidir. Para probar **Reintentar**, arranca únicamente `npm run dev:web`, entra en `/party`, inicia `npm run dev:api` desde otra terminal y pulsa el botón cuando NestJS esté listo.
+
 ## Comandos de la raíz
 
 | Comando                     | Resultado                                                                                   |
@@ -197,7 +220,7 @@ Ambas deben devolver HTTP 200 con el mismo contenido.
 | `npm run db:logs`           | Sigue los registros de PostgreSQL hasta pulsar `Ctrl+C`.                                    |
 | `npm run db:down`           | Detiene el servicio y conserva el volumen nombrado.                                         |
 
-La prueba HTTP de NestJS usa Supertest y comprueba la llamada real a la función del motor. Las pruebas de Angular simulan respuestas de red y cubren la carga, la identificación del motor, la desconexión y el reintento.
+`npm test` comprueba la API con Supertest y dobles de Prisma, además de los servicios, las señales y la interfaz de Angular con HTTP simulado. `npm run test:db` prueba también `GET /api/party` con dos usuarios temporales y una transacción de Prisma que se revierte al terminar.
 
 ## Problemas habituales
 
@@ -211,4 +234,4 @@ La prueba HTTP de NestJS usa Supertest y comprueba la llamada real a la función
 
 ## Próximos hitos
 
-El Hito 3 incorporará la consulta del grupo desde Angular mediante la API. Después llegarán el motor de combate, la persistencia de partidas y la interfaz jugable. La aventura, la progresión, las sesiones y el despliegue quedan para etapas posteriores.
+El Hito 4 abordará el motor de combate y sus pruebas unitarias. Después llegarán la persistencia de combates, la interfaz jugable, la aventura, la progresión, las sesiones y el despliegue.

@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180" fill="none">
+  <defs>
+    <linearGradient id="gold" x2=".8" y2="1">
+      <stop stop-color="#fff5c5"/><stop offset=".23" stop-color="#efbe72"/>
+      <stop offset=".45" stop-color="#946139"/><stop offset=".58" stop-color="#ffe4a0"/>
+      <stop offset=".8" stop-color="#ca8345"/><stop offset="1" stop-color="#633524"/>
+    </linearGradient>
+    <linearGradient id="red" x2="0" y2="1">
+      <stop stop-color="#db613e"/><stop offset=".46" stop-color="#8f3024"/><stop offset="1" stop-color="#361521"/>
+    </linearGradient>
+    <linearGradient id="steel" x2="0" y2="1">
+      <stop stop-color="#6e6565"/><stop offset=".43" stop-color="#e4d8c6"/><stop offset="1" stop-color="#706165"/>
+    </linearGradient>
+    <g id="blade" stroke="#29171a" stroke-linejoin="round">
+      <path d="M75 41 90 8l15 33-5 89H80Z" fill="url(#steel)" stroke-width="2"/>
+      <path d="m90 11 1 112 9-81Z" fill="#655969" stroke="none"/>
+      <path d="m90 10-10 33 4 79" stroke="#ffedcd" stroke-width="2"/>
+      <path d="m90 12 14 29-5 79-4-1 5-77Z" fill="#d2c2b8" stroke="none"/>
+      <path d="M84 128h12l1 31H83Z" fill="#542e23" stroke-width="2"/>
+      <path d="m84 134 12-4m-12 11 12-4m-12 11 12-4m-12 11 12-4" stroke="#da9e60" stroke-width="3"/>
+      <path d="m90 154 10 5-4 9H84l-4-9Z" fill="url(#gold)" stroke-width="2"/>
+      <path d="m59 109 9 2 3 8 19 3 19-3 3-8 9-2-2 14-29 10-29-10Z" fill="url(#gold)" stroke-width="2"/>
+      <path d="m62 113 3 8 25 6 25-6 3-8" stroke="#ffe0a2"/>
+    </g>
+    <g id="border" fill="url(#gold)">
+      <path d="M90 29C74 42 57 47 33 49c2 61 19 85 57 111Z" stroke="#2f1414" stroke-width="3"/>
+      <path d="M90 34C71 47 60 49 37 53c3 58 22 81 53 102Z" fill="#4a2820"/>
+      <path d="M90 39C73 51 59 54 41 56c3 50 16 70 49 94Z" fill="url(#red)" stroke="#d6a467" stroke-width="3"/>
+      <path d="M90 47C73 59 61 60 48 62c3 41 15 56 42 80Z" fill="none" stroke="#ffce88" opacity=".8"/>
+      <path d="m49 66 8 12 2-9 5 1-4-4Z"/>
+    </g>
+    <path id="ray" d="m90 56 7 28 24 6-24 6-7 32-7-32-24-6 24-6Z"/>
+  </defs>
+  <use href="#blade" transform="rotate(45 90 90)"/>
+  <use href="#blade" transform="rotate(-45 90 90)"/>
+  <use href="#border"/><use href="#border" transform="translate(180) scale(-1 1)"/>
+  <path d="M90 31v127c31-23 51-45 56-108-23-2-41-8-56-19Z" fill="#270f19" opacity=".32"/>
+  <path d="M90 32C74 45 55 49 35 51m55-19c16 13 35 17 55 19" stroke="#ffedbd" stroke-width="2"/>
+  <circle cx="90" cy="90" r="20" stroke="#542524" stroke-width="6"/>
+  <circle cx="90" cy="90" r="20" stroke="url(#gold)" stroke-width="3"/>
+  <use href="#ray" fill="url(#gold)" transform="rotate(45 90 90) scale(.8) translate(22 22)"/>
+  <use href="#ray" fill="url(#gold)" stroke="#521f17" stroke-width="2"/>
+  <path d="m90 56-1 34H60l23-6Zm0 72 1-38h30l-24 6Z" fill="#ffe5ab"/>
+  <path d="m90 81 7 9-7 9-7-9Z" fill="#9b3723" stroke="#68392b"/>
+  <path d="m90 81 7 9-9-3-5 3Z" fill="#ffb365"/>
+</svg>

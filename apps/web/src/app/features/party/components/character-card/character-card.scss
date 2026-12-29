@@ -1,0 +1,177 @@
+:host {
+  display: block;
+  min-width: 0;
+}
+
+article {
+  box-sizing: border-box;
+  --sky: #303e58;
+  --glow: #899db5;
+  --accent: #c9d6ec;
+  height: 100%;
+  text-align: center;
+  overflow: hidden;
+  border-radius: 0.8rem;
+  background: var(--panel);
+  border: 1px solid color-mix(in srgb, var(--accent) 38%, #0c111a);
+  box-shadow:
+    0 1rem 2.5rem #0004,
+    inset 0 0 1.25rem #0002;
+}
+
+[data-class='fighter'] {
+  --sky: #753b32;
+  --glow: #fa9b4c;
+  --accent: #f2b27b;
+}
+
+[data-class='cleric'] {
+  --sky: #15444d;
+  --glow: #50cdb9;
+  --accent: #80dbc7;
+}
+
+[data-class='wizard'] {
+  --sky: #493268;
+  --glow: #ae7ce7;
+  --accent: #c3a2f5;
+}
+
+.banner {
+  position: relative;
+  isolation: isolate;
+  height: 12.5rem;
+  display: grid;
+  place-items: center;
+  background:
+    linear-gradient(transparent 65%, var(--panel)),
+    url('/party/valley.svg') center bottom / 100% 100%,
+    radial-gradient(ellipse at 50% 70%, var(--glow), var(--sky) 44%, #0e1522 98%);
+}
+
+.banner::before,
+.banner::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  width: 9.5rem;
+  aspect-ratio: 1;
+  top: 1.85rem;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
+.banner::after {
+  width: 10.5rem;
+  top: 1.35rem;
+  border-style: dotted;
+  background: repeating-conic-gradient(#ffe8a338 0deg 1deg, transparent 1deg 10deg);
+  mask-image: radial-gradient(circle, transparent 53%, black 57%);
+}
+
+.insignia {
+  position: absolute;
+  inset: 0.95rem 1rem auto;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.755rem;
+  font-weight: 500;
+  color: #ede9de;
+  text-shadow: 0 1px 3px #000;
+}
+
+.protagonist {
+  display: inline-flex;
+  align-items: center;
+  margin-left: auto;
+  gap: 0.3rem;
+  color: #ffda8b;
+}
+
+.protagonist svg {
+  width: 1rem;
+}
+
+img,
+.monogram {
+  margin-top: 0.9rem;
+  filter: drop-shadow(0 6px 6px #0506118c);
+}
+
+.monogram {
+  font: 4.5rem var(--title);
+  color: var(--gold);
+}
+
+.sheet {
+  position: relative;
+  padding: 0 clamp(1rem, 1.7vw, 1.65rem) 1.65rem;
+  margin-top: -0.15rem;
+  overflow-wrap: anywhere;
+}
+
+h3 {
+  font: 500 2.2rem/1.15 var(--title);
+  margin: 0;
+}
+
+.class-line {
+  margin: 0.34rem 0 1.45rem;
+  color: var(--accent);
+  font-size: 0.94rem;
+  font-weight: 500;
+}
+
+.class-line span {
+  display: inline-block;
+  vertical-align: middle;
+  width: 0.3rem;
+  height: 0.3rem;
+  transform: rotate(45deg);
+  margin: 0 0.45rem 0.15rem;
+  background: currentColor;
+  opacity: 0.8;
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  margin: 0;
+  border-top: 1px solid #ffffff18;
+  padding-top: 1.25rem;
+}
+
+.stats div + div {
+  border-left: 1px solid #ffffff18;
+}
+
+dt {
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+abbr {
+  text-decoration: none;
+}
+
+dd {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.46rem;
+  margin: 0.25rem 0 0;
+  font: 600 1.55rem/1.18 var(--title);
+  font-variant-numeric: lining-nums;
+}
+
+dd.long {
+  font:
+    600 0.94rem/1.9 system-ui,
+    sans-serif;
+}
+
+dd svg {
+  width: 1.25rem;
+  flex-shrink: 0;
+}

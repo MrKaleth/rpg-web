@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 210" preserveAspectRatio="none">
+  <defs>
+    <path id="tree" d="M0-86-3-68-1-70-7-55-3-57-10-42-5-44-13-29-8-30-17-13-10-15-20-1H20L9-16 16-13 7-31 13-29 5-44 10-42 3-57 7-55 1-70 3-68Z"/>
+    <g id="grove">
+      <use href="#tree"/><use href="#tree" transform="translate(17 3) scale(.7)"/>
+      <use href="#tree" transform="translate(29 8) scale(.95)"/><use href="#tree" transform="translate(43 12) scale(.52)"/>
+      <use href="#tree" transform="translate(53 16) scale(.69)"/><use href="#tree" transform="translate(67 17) scale(.55)"/>
+      <use href="#tree" transform="translate(83 22) scale(.67)"/>
+      <path d="M0-5 83 18 105 43H0Z"/>
+    </g>
+  </defs>
+  <g fill="#0a1120">
+    <path opacity=".3" d="M0 66 40 106 88 69 113 88 132 95 159 116 233 125 266 100 304 104 346 68 389 114 440 67V210H0Z"/>
+    <path opacity=".5" d="M0 116 43 90 114 131 156 109 180 134 231 126 293 147 363 101 377 111 409 82 440 106V210H0Z"/>
+    <use href="#grove" opacity=".75" transform="translate(0 157) scale(1.5 .84)"/>
+    <use href="#grove" opacity=".75" transform="translate(440 144) scale(-1.7 .68)"/>
+  </g>
+  <g fill="#080e18">
+    <use href="#grove" transform="translate(4 184) scale(1.18 1.44)"/>
+    <use href="#grove" transform="translate(439 177) scale(-1.08 1.24)"/>
+    <path d="M0 164 86 181 160 176 294 189 383 169 440 172V210H0Z"/>
+  </g>
+</svg>
