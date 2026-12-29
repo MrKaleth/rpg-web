@@ -1,5 +1,5 @@
 import { Injectable, UnprocessableEntityException } from '@nestjs/common';
-import type { Attribute, CombatantInput } from '@rpg/engine';
+import { getClassResources, type Attribute, type CombatantInput } from '@rpg/engine';
 import type { Character } from '../../generated/prisma/client.js';
 import { definition, type CombatContent } from '../content/content.service.js';
 import type { CombatProfile } from '../content/training.js';
@@ -9,13 +9,13 @@ export type CharacterInput = Pick<
   'id' | 'name' | 'classId' | 'partySlot' | 'level' | 'maxHp' | Attribute
 >;
 
-function loadProfile(profile: CombatProfile) {
+function loadProfile(profile: CombatProfile, limits = profile.resourceLimits) {
   return {
     armorClass: profile.armorClass,
     abilities: [...profile.abilities],
     savingThrowProficiencies: [...profile.savingThrowProficiencies],
     resources: Object.fromEntries(
-      Object.entries(profile.resourceLimits).map(([id, max]) => [id, { current: max, max }]),
+      Object.entries(limits).map(([id, max]) => [id, { current: max, max }]),
     ),
   };
 }
@@ -54,7 +54,7 @@ export class CombatantFactory {
         maxHp,
         currentHp: maxHp,
         attributes: { strength, dexterity, constitution, intelligence, wisdom, charisma },
-        ...loadProfile(definition(content.classes, classId)),
+        ...loadProfile(definition(content.classes, classId), getClassResources(classId, level)),
       };
     });
 

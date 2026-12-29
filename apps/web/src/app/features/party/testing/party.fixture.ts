@@ -9,6 +9,14 @@ export const characterFixture: Character = {
   partySlot: 0,
   level: 4,
   experience: 1280,
+  progression: {
+    levelCap: 4,
+    isAtLevelCap: true,
+    currentLevelExperience: 1000,
+    nextLevelExperience: null,
+    experienceToNextLevel: null,
+  },
+  resourceLimits: {},
   maxHp: 35,
   attributes: {
     strength: 17,
@@ -26,3 +34,26 @@ export const partyFixture: Party = {
   gold: 73,
   characters: [characterFixture],
 };
+
+export function heroFixture(
+  level: 1 | 2,
+  experience: number,
+  classId: 'fighter' | 'cleric' | 'wizard' = 'fighter',
+): Character {
+  const hp = { fighter: [12, 20], cleric: [10, 17], wizard: [8, 14] };
+  return {
+    ...characterFixture,
+    classId,
+    level,
+    experience,
+    maxHp: hp[classId][level - 1],
+    resourceLimits: classId === 'fighter' ? {} : { spell_slot_1: level === 1 ? 2 : 3 },
+    progression: {
+      levelCap: 2,
+      isAtLevelCap: level === 2,
+      currentLevelExperience: level === 1 ? 0 : 300,
+      nextLevelExperience: level === 1 ? 300 : null,
+      experienceToNextLevel: level === 1 ? Math.max(0, 300 - experience) : null,
+    },
+  };
+}

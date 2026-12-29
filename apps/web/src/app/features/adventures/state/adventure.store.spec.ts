@@ -258,6 +258,33 @@ describe('AdventureStore', () => {
     },
   );
 
+  it('re-reads the active run and catalog after a stale start and waits for a new choice', () => {
+    reject(begin(), 409, 'ADVENTURE_STATE_CONFLICT');
+    expect(store.phase()).toBe('syncing');
+    expectBlocked();
+    noActive(http.expectOne({ method: 'GET', url: active }));
+    expectBlocked();
+    const training = trainingFixture();
+    http.expectOne({ method: 'GET', url: catalog }).flush([training]);
+    expect(store.catalog()).toEqual([training]);
+    expect(store.notice()).toContain('grupo ha cambiado');
+    expect(store.canStart()).toBe(true);
+    store.start(hideout.adventureId);
+    http.expectNone((request) => request.method === 'POST');
+    expect(router.navigate).not.toHaveBeenCalled();
+    store.start(training.adventureId);
+    const explicit = http.expectOne({ method: 'POST', url: runs });
+    expect(explicit.request.body).toEqual({ adventureId: training.adventureId });
+    reject(explicit, 409, 'ADVENTURE_STATE_CONFLICT');
+    http.expectOne(active).flush(runFixture());
+    expect(store.run()).toEqual(runFixture());
+    expect(store.canStart()).toBe(false);
+    expect(router.navigate).toHaveBeenCalledExactlyOnceWith(['/adventures'], {
+      queryParams: { run: RUN_ID },
+      replaceUrl: true,
+    });
+  });
+
   it('allows another explicit decision after a 422 while keeping the confirmed state', () => {
     const run = runFixture('BETWEEN_ENCOUNTERS');
     open(run);

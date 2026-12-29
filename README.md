@@ -2,7 +2,7 @@
 
 RPG web de gestión de grupo y combate PvE por turnos inspirado en el SRD 5.2.1 de D&D 2024. El proyecto sirve para aprender arquitectura full-stack con Angular y NestJS y construir un juego de portfolio ampliable. El primer objetivo jugable será completar una aventura corta con un grupo de personajes.
 
-**Hito 7B · Recompensas persistentes.** Abre [Mi grupo](http://localhost:4200/party) y entra en [Aventuras](http://localhost:4200/adventures). Elige un entrenamiento o **La guarida de los goblins**. NestJS coordina el [motor](docs/combat-engine.md) y guarda cada decisión en PostgreSQL. La [guía de aventuras](docs/adventure-flow.md) explica el recorrido, los estados y las pruebas.
+**Hito 7C · Progresión de personajes.** Abre [Mi grupo](http://localhost:4200/party) y entra en [Aventuras](http://localhost:4200/adventures). Elige un entrenamiento o **La guarida de los goblins**. NestJS coordina el [motor](docs/combat-engine.md) y guarda cada decisión en PostgreSQL. La [guía de aventuras](docs/adventure-flow.md) explica el recorrido, los estados y las pruebas.
 
 La pantalla [Mi grupo](http://localhost:4200/party) muestra el oro, los personajes activos y las reservas. La consulta del grupo sigue siendo de solo lectura. El acceso es provisional y exclusivo de desarrollo. Todos los clientes comparten la identidad configurada en el servidor.
 
@@ -258,4 +258,6 @@ Ambas respuestas deben coincidir. Para probar **Reintentar**, arranca únicament
 
 ## Próximos hitos
 
-La experiencia se acumula sin modificar niveles ni atributos. El Hito 7C abordará la subida de nivel. Después llegarán las sesiones y el despliegue.
+Tras tres victorias premiadas desde el seed, cada participante alcanza 300 XP y sube a nivel 2. En **Mi grupo** verás los nuevos máximos, el progreso individual y las capacidades de conjuro. La XP sigue acumulándose. La cuarta victoria mantiene las mejoras.
+
+Si vienes de 7B, haz una copia de seguridad y ejecuta `npm run progression:check`. Sigue el [procedimiento de regularización](docs/character-progression.md) antes de usar `npm run progression:reconcile`. La actualización es explícita. Puedes comparar el desgaste de ambos niveles con `npm run progression:simulate` sin conectar a la base.

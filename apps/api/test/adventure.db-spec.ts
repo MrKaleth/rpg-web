@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import { combatSnapshotSchema } from '@rpg/engine';
 import { expect, it, vi } from 'vitest';
@@ -9,6 +9,7 @@ import type {
 } from '../src/modules/adventures/dto/adventure-response.dto.js';
 import type { CombatResponseDto } from '../src/modules/combat/dto/combat-response.dto.js';
 import type { PartyResponseDto } from '../src/modules/party/dto/party-response.dto.js';
+import { checkProgression, reconcileParty } from '../src/modules/progression/reconciliation.js';
 import {
   balances,
   ledger,
@@ -138,11 +139,83 @@ async function expectReceipt(run: AdventureRunResponseDto, roster: Party['charac
   });
 }
 
-it('restores a worn party across connections, keeps the patrol intact and starts fresh after victory', async () => {
+async function pendingParty() {
+  await db.character.updateMany({ where: { partyId }, data: { experience: 400 } });
+  return persistentParty();
+}
+
+function promoted(party: Party) {
+  return {
+    ...party,
+    characters: party.characters.map((hero, index) => ({
+      ...hero,
+      updatedAt: expect.any(Date),
+      level: 2,
+      maxHp: [20, 17, 14][index],
+    })),
+  };
+}
+
+async function reconcileDuringAdventure(
+  client: Client,
+  combat: CombatResponseDto,
+  original: Party,
+) {
+  const { http } = client;
+  const runUrl = runs + '/' + combat.adventureRunId;
+  const combatUrl = route + '/' + combat.combatId;
+  const run: AdventureRunResponseDto = (await http.get(runUrl).expect(200)).body;
+  const before = await history();
+  const fingerprint = (rows: typeof before) =>
+    createHash('sha256').update(JSON.stringify(rows)).digest('hex');
+  const originalHash = fingerprint(before);
+  expect(before[0].combats).toHaveLength(1);
+  const row = before[0].combats[0];
+  expect(row.version).toBe(combat.version);
+  expect(combatSnapshotSchema.parse(row.snapshot)).toMatchObject({
+    schemaVersion: 1,
+    phase: combat.runPhase === 'IN_COMBAT' ? 'AWAITING_ACTION' : 'FINISHED',
+    combatants: {
+      p1: { level: 1, maxHp: 12, currentHp: 12, resources: {} },
+      p2: {
+        level: 1,
+        maxHp: 10,
+        currentHp: 6,
+        resources: { spell_slot_1: { current: 1, max: 2 } },
+      },
+      p3: { level: 1, maxHp: 8, currentHp: 0, resources: { spell_slot_1: { current: 0, max: 2 } } },
+    },
+  });
+  const report = await checkProgression(db, partyId);
+  expect(report.characters).toHaveLength(3);
+  expect(report.characters.map((hero) => hero.status)).toEqual(['PENDING', 'PENDING', 'PENDING']);
+  await expectNoReward(original);
+  expect(await history()).toEqual(before);
+  const [{ database }] = await db.$queryRaw<
+    { database: string }[]
+  >`SELECT current_database() AS database`;
+  expect(report.database).toBe(database);
+  expect(await reconcileParty(db, partyId, database)).toMatchObject({ updated: 3, skipped: 0 });
+  const current = await persistentParty();
+  expect(current).toEqual(promoted(original));
+  await http.get(runUrl).expect(200, run);
+  await http.get(runs + '/active').expect(200, run);
+  await http.get(combatUrl).expect(200, { ...combat, events: [] });
+  if (combat.runPhase === 'IN_COMBAT')
+    await http.get(route + '/active').expect(200, { ...combat, events: [] });
+  const after = await history();
+  expect(after).toEqual(before);
+  expect(fingerprint(after)).toBe(originalHash);
+  await expectNoReward(current);
+  return current;
+}
+
+async function playWornAdventure(progression?: 'IN_COMBAT' | 'BETWEEN_ENCOUNTERS' | 'ON_VICTORY') {
   await db.character.createMany({
     data: devCharacters.slice(1).map((caster) => ({ ...caster, id: randomUUID(), partyId })),
   });
-  const original = await persistentParty();
+  const original = progression ? await pendingParty() : await persistentParty();
+  let permanent = original;
   // Dos explosiones débiles gastan ambos espacios de Aldren. Lyra lo cura una vez.
   // El siguiente crítico derriba al mago y el otro goblin hiere a Lyra.
   const weakBlast = [20, 20, 1, 1];
@@ -198,6 +271,10 @@ it('restores a worn party across connections, keeps the patrol intact and starts
   ).body;
   const healed = await act(first, pass, 'heal', 'p3');
   const fallen = await act(first, healed, 'arcane-blast');
+  if (progression === 'IN_COMBAT') {
+    expect(fallen).toMatchObject({ runPhase: 'IN_COMBAT', version: 4 });
+    permanent = await reconcileDuringAdventure(first, fallen, original);
+  }
   const firstHit = await act(first, fallen, 'sword-strike', 'e1');
   const victory = await act(first, firstHit, 'sword-strike', 'e2');
   expect(victory).toMatchObject({
@@ -207,6 +284,8 @@ it('restores a worn party across connections, keeps the patrol intact and starts
     isLastCombat: true,
   });
   const checkpoint = await db.combat.findUniqueOrThrow({ where: { id: combat.combatId } });
+  if (progression === 'BETWEEN_ENCOUNTERS')
+    permanent = await reconcileDuringAdventure(first, victory, original);
   await first.stop();
 
   // El goblin superviviente actúa después de Ada y derriba a Aldren antes del golpe final.
@@ -244,7 +323,7 @@ it('restores a worn party across connections, keeps the patrol intact and starts
     ]),
   );
   await next.http.get(url).expect(200, between);
-  await expectNoReward(original);
+  await expectNoReward(permanent);
   await advance(next, combat).expect(409, conflict);
   await abandon(next, combat).expect(409, conflict);
   const second: EncounterResponseDto = (await advance(next, victory).expect(201)).body;
@@ -264,8 +343,19 @@ it('restores a worn party across connections, keeps the patrol intact and starts
       round: 1,
       activeCombatantId: 'p1',
       combatants: {
-        p2: { currentHp: 6, resources: { spell_slot_1: { current: 1, max: 2 } } },
-        p3: { currentHp: 1, resources: { spell_slot_1: { current: 0, max: 2 } } },
+        p1: { level: 1, maxHp: 12, currentHp: 12, resources: {} },
+        p2: {
+          level: 1,
+          maxHp: 10,
+          currentHp: 6,
+          resources: { spell_slot_1: { current: 1, max: 2 } },
+        },
+        p3: {
+          level: 1,
+          maxHp: 8,
+          currentHp: 1,
+          resources: { spell_slot_1: { current: 0, max: 2 } },
+        },
         e1: { currentHp: 14, source: { enemyId: 'goblin-chief' } },
         e2: { currentHp: 7, source: { enemyId: 'goblin' } },
       },
@@ -310,22 +400,49 @@ it('restores a worn party across connections, keeps the patrol intact and starts
   await abandon(next, final).expect(409, conflict);
   expect(await db.combat.findUniqueOrThrow({ where: { id: combat.combatId } })).toEqual(checkpoint);
   await expectReceipt(completed, original.characters);
-  expect(await persistentParty()).toEqual(credited(original));
+  const rewarded = credited(permanent);
+  expect(await persistentParty()).toEqual(
+    progression === 'ON_VICTORY' ? promoted(rewarded) : rewarded,
+  );
   const fresh = await begin(next);
   expect(fresh.run.id).not.toBe(run.id);
+  const level = progression ? 2 : 1;
+  const slots = progression ? 3 : 2;
+  const [fighter, cleric, wizard] = progression ? [20, 17, 14] : [12, 10, 8];
   expect(fresh.combat.state.combatants).toMatchObject({
-    p1: { currentHp: 12 },
-    p2: { currentHp: 10, resources: { spell_slot_1: { current: 2, max: 2 } } },
-    p3: { currentHp: 8, resources: { spell_slot_1: { current: 2, max: 2 } } },
+    p1: { level, currentHp: fighter, maxHp: fighter, resources: {} },
+    p2: {
+      level,
+      currentHp: cleric,
+      maxHp: cleric,
+      resources: { spell_slot_1: { current: slots, max: slots } },
+    },
+    p3: {
+      level,
+      currentHp: wizard,
+      maxHp: wizard,
+      resources: { spell_slot_1: { current: slots, max: slots } },
+    },
   });
   await next.http.get(url).expect(200, completed);
   await next.http
     .get(route + '/' + combat.combatId)
     .expect(200, { ...victory, events: [], runPhase: 'COMPLETED', isLastCombat: false });
-});
+}
+
+it('restores a worn party across connections, keeps the patrol intact and starts fresh after victory', () =>
+  playWornAdventure());
+
+it.each(['IN_COMBAT', 'BETWEEN_ENCOUNTERS'] as const)(
+  'reconciles at 400 XP during %s and finishes with the original level and spent resources',
+  (phase) => playWornAdventure(phase),
+);
+
+it('levels a fallen participant with pending XP exactly once at final victory', () =>
+  playWornAdventure('ON_VICTORY'));
 
 it('resumes version 1.0.0 across connections and completes it without current rewards', async () => {
-  const original = await persistentParty();
+  const original = await pendingParty();
   const first = await start([...initiative]);
   const { run, combat } = await begin(first);
   await first.stop();
@@ -401,7 +518,15 @@ it('credits each victory once and serves the original receipts after balances an
         { status: 'VICTORY', version: 2 },
       ],
     });
-    expect(after.party).toEqual(credited(original.party, index));
+    const expected = credited(original.party, index);
+    // Ada empieza con 225 XP. Solo ella sube y conserva el máximo de la primera victoria.
+    expect(after.party).toEqual({
+      ...expected,
+      characters: [
+        { ...expected.characters[0], level: 2, maxHp: 20 },
+        ...expected.characters.slice(1),
+      ],
+    });
     expect(after.otherParty).toEqual(original.otherParty);
     const party: PartyResponseDto = (
       await client.http.get('/api/party').expect(200).expect('Cache-Control', 'no-store')
@@ -460,7 +585,7 @@ it('credits the original heroes even if a reserve takes a slot before the last h
 it.each([0, 1])(
   'closes the hideout on automatic defeat at encounter %i without another decision',
   async (index) => {
-    const original = await persistentParty();
+    const original = await pendingParty();
     const client = await start([...(index === 1 ? patrol : []), 1, 20, 19, 20, 6, 6]);
     const result: EncounterResponseDto =
       index === 0
@@ -498,7 +623,7 @@ it.each([0, 1])(
 it.each(['training', 'patrol', 'chief'])(
   'abandons an active %s only once without touching the snapshot',
   async (stage) => {
-    const original = await persistentParty();
+    const original = await pendingParty();
     const client = await start([...(stage === 'chief' ? patrol : []), ...initiative]);
     const combat: CombatResponseDto =
       stage === 'training'
@@ -555,7 +680,7 @@ it.each(['training', 'patrol', 'chief'])(
 );
 
 it('abandons between encounters and preserves the entire victory including timestamps', async () => {
-  const original = await persistentParty();
+  const original = await pendingParty();
   const client = await start([...patrol]);
   const victory = await winPatrol(client);
   const before = await stored(victory.combatId);

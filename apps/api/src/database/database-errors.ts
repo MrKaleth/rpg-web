@@ -3,10 +3,13 @@ import {
   InternalServerErrorException,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import { ProgressionError } from '@rpg/engine';
 import { Prisma } from '../generated/prisma/client.js';
 
 export function rethrowDatabaseError(error: unknown): never {
   if (error instanceof HttpException) throw error;
+  if (error instanceof ProgressionError)
+    throw new InternalServerErrorException({ code: error.code }, { cause: error });
   const code =
     error instanceof Prisma.PrismaClientInitializationError
       ? error.errorCode

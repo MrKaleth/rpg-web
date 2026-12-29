@@ -1,4 +1,9 @@
-import type { CombatantInput, CombatContext, ResourceId } from '@rpg/engine';
+import {
+  getClassResources,
+  type CombatantInput,
+  type CombatContext,
+  type ResourceId,
+} from '@rpg/engine';
 import { abilities } from './abilities.js';
 
 export type CombatProfile = Pick<
@@ -62,19 +67,19 @@ export const trainingGround: AdventureDefinition = {
       armorClass: 16,
       abilities: ['sword-strike'],
       savingThrowProficiencies: ['strength', 'constitution'],
-      resourceLimits: {},
+      resourceLimits: getClassResources('fighter', 1),
     },
     cleric: {
       armorClass: 15,
       abilities: ['sword-strike', 'heal', 'protect'],
       savingThrowProficiencies: ['wisdom', 'charisma'],
-      resourceLimits: { spell_slot_1: 2 },
+      resourceLimits: getClassResources('cleric', 1),
     },
     wizard: {
       armorClass: 12,
       abilities: ['fire-bolt', 'arcane-blast'],
       savingThrowProficiencies: ['intelligence', 'wisdom'],
-      resourceLimits: { spell_slot_1: 2 },
+      resourceLimits: getClassResources('wizard', 1),
     },
   },
   enemies: {

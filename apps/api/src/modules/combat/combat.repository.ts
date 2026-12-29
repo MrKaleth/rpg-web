@@ -1,3 +1,6 @@
+import { isDeepStrictEqual } from 'node:util';
+import { getLevelProgress } from '@rpg/engine';
+import type { CharacterInput } from './combatant.factory.js';
 import { ConflictException, Inject, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service.js';
 import { ContentService } from '../content/content.service.js';
@@ -16,8 +19,28 @@ import {
   type RunRecord,
 } from '../adventures/run-persistence.js';
 
+const activeCharacters = {
+  where: { partySlot: { not: null } },
+  orderBy: { partySlot: 'asc' },
+} as const;
+const characterFields = {
+  id: true,
+  name: true,
+  classId: true,
+  partySlot: true,
+  level: true,
+  maxHp: true,
+  strength: true,
+  dexterity: true,
+  constitution: true,
+  intelligence: true,
+  wisdom: true,
+  charisma: true,
+} as const;
+
 interface NewCombat extends CombatWrite {
   expectedRunCount: number;
+  expectedCharacters: readonly CharacterInput[];
   legacy: boolean;
 }
 
@@ -44,24 +67,7 @@ export class CombatRepository {
             select: {
               id: true,
               _count: { select: { adventureRuns: true } },
-              characters: {
-                where: { partySlot: { not: null } },
-                orderBy: { partySlot: 'asc' },
-                select: {
-                  id: true,
-                  name: true,
-                  classId: true,
-                  partySlot: true,
-                  level: true,
-                  maxHp: true,
-                  strength: true,
-                  dexterity: true,
-                  constitution: true,
-                  intelligence: true,
-                  wisdom: true,
-                  charisma: true,
-                },
-              },
+              characters: { ...activeCharacters, select: characterFields },
               adventureRuns: {
                 where: { status: 'ACTIVE' },
                 select: runSelect,
@@ -94,6 +100,20 @@ export class CombatRepository {
         const currentCount = await tx.adventureRun.count({ where: { partyId } });
         if (currentCount !== input.expectedRunCount) return null;
 
+        // La regularización no cambia el número de intentos. Comparamos solo la
+        // entrada de la factoría, sin volver a tirar iniciativa ni invalidar por XP.
+        const current = await tx.character.findMany({
+          ...activeCharacters,
+          where: { ...activeCharacters.where, partyId },
+          select: { ...characterFields, experience: true },
+        });
+        const characters = current.map(({ experience, ...character }) => {
+          getLevelProgress(experience, character.level);
+          return character;
+        });
+        if (!isDeepStrictEqual(characters, input.expectedCharacters)) {
+          throw new ConflictException({ code: 'ADVENTURE_STATE_CONFLICT' });
+        }
         const run = await tx.adventureRun.create({
           data: {
             party: { connect: { id: partyId, userId } },

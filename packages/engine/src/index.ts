@@ -1,3 +1,10 @@
+export {
+  calculateLevelUp,
+  getClassResources,
+  getLevelProgress,
+  ProgressionError,
+  type ProgressionInput,
+} from './progression/progression.js';
 export { transitionParty, type PartyTransition } from './adventure/encounter-transition.js';
 export { createCombat } from './combat/create-combat.js';
 export { advanceCombat, MAX_ADVANCE_STEPS } from './combat/advance-combat.js';

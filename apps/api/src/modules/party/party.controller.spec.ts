@@ -70,6 +70,39 @@ it('propagates distinct not-found codes for users and parties', async () => {
   await http.get('/api/party').expect(404, { code: 'PARTY_NOT_FOUND' });
 });
 
+it.each([
+  [{ level: 2, experience: 299 }, 'PROGRESSION_STATE_INCONSISTENT'],
+  [{ level: 3, experience: 900 }, 'UNSUPPORTED_PROGRESSION_LEVEL'],
+  [{ classId: 'missing' }, 'UNSUPPORTED_PROGRESSION_CLASS'],
+  [{ experience: -1 }, 'PROGRESSION_STATE_INCONSISTENT'],
+  [{ experience: 1.5 }, 'PROGRESSION_STATE_INCONSISTENT'],
+  [{ experience: 2_147_483_648 }, 'PROGRESSION_VALUE_OVERFLOW'],
+  [{ maxHp: 0 }, 'PROGRESSION_STATE_INCONSISTENT'],
+  [{ maxHp: 32_767, experience: 400 }, 'PROGRESSION_VALUE_OVERFLOW'],
+] as const)(
+  'reports invalid progression %j without exposing or repairing the character',
+  async (change, code) => {
+    const character = Object.freeze({
+      classId: 'fighter',
+      level: 1,
+      experience: 0,
+      maxHp: 12,
+      constitution: 14,
+      ...change,
+    });
+    findParty.mockResolvedValue({
+      id: 'scout-party',
+      name: 'Scouts',
+      gold: 0,
+      characters: [character],
+    });
+    await request(app.getHttpServer()).get('/api/party').expect(500, { code });
+    expect(findParty).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ where: { userId: 'scout-id' } }),
+    );
+  },
+);
+
 it('hides database connection details and unexpected errors', async () => {
   const http = request(app.getHttpServer());
   findUser.mockRejectedValueOnce(

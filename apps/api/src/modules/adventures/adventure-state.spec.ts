@@ -137,7 +137,7 @@ describe('inspectRun', () => {
         }
         break;
       case 'reserve substitution':
-        record.party.characters.push({ id: 'reserve' });
+        record.party.characters.push({ id: 'reserve', classId: 'fighter' });
         actors['p1'].source = { type: 'CHARACTER', characterId: 'reserve', classId: 'fighter' };
         break;
       case 'attributes':
@@ -170,9 +170,15 @@ describe('inspectRun', () => {
     expect(() => inspectRun(record, content)).toThrow(failure());
   });
 
+  it('rejects a change of class under the same persistent character id during a run', () => {
+    const record = runFixture('ACTIVE', 'VICTORY', 'ACTIVE');
+    record.party.characters[0].classId = 'cleric';
+    expect(() => inspectRun(record, content)).toThrow(failure());
+  });
+
   it('uses the original members regardless of reserves, initiative and JSONB key order', () => {
     const record = runFixture('ACTIVE', 'VICTORY', 'ACTIVE');
-    record.party.characters.reverse().push({ id: 'reserve' });
+    record.party.characters.reverse().push({ id: 'reserve', classId: 'fighter' });
     const { snapshot } = record.combats[1];
     snapshot.initiativeOrder.reverse();
     snapshot.turnIndex = snapshot.initiativeOrder.indexOf('p1');

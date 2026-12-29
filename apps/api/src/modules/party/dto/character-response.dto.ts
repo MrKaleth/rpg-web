@@ -7,6 +7,14 @@ export interface CharacterResponseDto {
   partySlot: number | null;
   level: number;
   experience: number;
+  progression: {
+    levelCap: number;
+    isAtLevelCap: boolean;
+    currentLevelExperience: number;
+    nextLevelExperience: number | null;
+    experienceToNextLevel: number | null;
+  };
+  resourceLimits: Readonly<Record<string, number>>;
   maxHp: number;
   attributes: {
     strength: number;

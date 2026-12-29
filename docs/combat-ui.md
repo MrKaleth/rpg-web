@@ -307,3 +307,7 @@ Para verificar la integración, usa un entorno de desarrollo aislado. Abre la mi
 El entrenamiento actual tiene un encuentro y comparte el usuario de desarrollo entre clientes. El último estado se recupera desde PostgreSQL. Reconstruir un historial completo después de F5 requeriría persistir los acontecimientos. Los estados exactos anteriores a la apertura, las variaciones intermedias de CA y las duraciones paso a paso requerirían datos adicionales en el contrato.
 
 Las categorías de objetivo admiten habilidades nuevas con los mismos tipos de coste y alcance. El catálogo actual carece de una habilidad `SELF`, por lo que su recorrido se prueba con datos tipados. Al terminar u omitir la reproducción se puede abrir el resultado de aventura, que muestra el [recibo confirmado](adventure-rewards.md) cuando existe. El registro de combate conserva exclusivamente los eventos del motor. El entrenamiento conserva los personajes y el oro del grupo.
+
+## Progreso al volver al grupo
+
+El resultado sigue mostrando solo el recibo del intento. Al volver a [Mi grupo](character-progression.md), una lectura nueva obtiene la XP, el nivel aplicado y las capacidades actuales. Los recursos en combate pertenecen al snapshot histórico. Si los datos cambian mientras se inicia el entrenamiento o la aventura, `409 ADVENTURE_STATE_CONFLICT` provoca una consulta del estado vigente. El jugador decide si vuelve a empezar.

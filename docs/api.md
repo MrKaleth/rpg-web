@@ -41,6 +41,14 @@ Si existe el grupo, la API devuelve **200 OK**, incluso si está vacío. El ejem
       "partySlot": 0,
       "level": 1,
       "experience": 0,
+      "progression": {
+        "levelCap": 2,
+        "isAtLevelCap": false,
+        "currentLevelExperience": 0,
+        "nextLevelExperience": 300,
+        "experienceToNextLevel": 300
+      },
+      "resourceLimits": {},
       "maxHp": 12,
       "attributes": {
         "strength": 16,
@@ -55,23 +63,27 @@ Si existe el grupo, la API devuelve **200 OK**, incluso si está vacío. El ejem
 }
 ```
 
-Todos los campos del [grupo](../apps/api/src/modules/party/dto/party-response.dto.ts) y de cada [personaje](../apps/api/src/modules/party/dto/character-response.dto.ts) están presentes. Solo `companionId` y `partySlot` admiten `null`.
+Todos los campos del [grupo](../apps/api/src/modules/party/dto/party-response.dto.ts) y de cada [personaje](../apps/api/src/modules/party/dto/character-response.dto.ts) están presentes. En la ficha admiten `null` los campos `companionId` y `partySlot`. Dentro de `progression`, `nextLevelExperience` y `experienceToNextLevel` son nulos al alcanzar el límite.
 
-| Objeto            | Campos                         | Tipo y significado                                                                             |
-| ----------------- | ------------------------------ | ---------------------------------------------------------------------------------------------- |
-| Grupo y personaje | `id`, `name`                   | Cadenas con el UUID y el nombre de cada entidad.                                               |
-| Grupo             | `gold`                         | Entero no negativo con el oro compartido.                                                      |
-| Grupo             | `characters`                   | Lista de personajes. Vale `[]` si el grupo está vacío.                                         |
-| Personaje         | `classId`                      | Cadena con el identificador de contenido de la clase.                                          |
-| Personaje         | `companionId`                  | Cadena con el identificador del compañero o `null`. El protagonista siempre tiene `null`.      |
-| Personaje         | `isProtagonist`                | Booleano que identifica al protagonista.                                                       |
-| Personaje         | `partySlot`                    | Entero desde 0 para un personaje activo o `null` si está en reserva.                           |
-| Personaje         | `level`, `experience`, `maxHp` | Enteros que indican nivel (1–20), experiencia acumulada (≥ 0) y puntos de golpe máximos (> 0). |
-| Personaje         | `attributes`                   | Objeto con los seis atributos del ejemplo, todos enteros positivos.                            |
+| Objeto            | Campos                         | Tipo y significado                                                                                     |
+| ----------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------ |
+| Grupo y personaje | `id`, `name`                   | Cadenas con el UUID y el nombre de cada entidad.                                                       |
+| Grupo             | `gold`                         | Entero no negativo con el oro compartido.                                                              |
+| Grupo             | `characters`                   | Lista de personajes. Vale `[]` si el grupo está vacío.                                                 |
+| Personaje         | `classId`                      | Cadena con el identificador de contenido de la clase.                                                  |
+| Personaje         | `companionId`                  | Cadena con el identificador del compañero o `null`. El protagonista siempre tiene `null`.              |
+| Personaje         | `isProtagonist`                | Booleano que identifica al protagonista.                                                               |
+| Personaje         | `partySlot`                    | Entero desde 0 para un personaje activo o `null` si está en reserva.                                   |
+| Personaje         | `level`, `experience`, `maxHp` | Enteros que indican nivel aplicado (1–2), experiencia acumulada (≥ 0) y puntos de golpe máximos (> 0). |
+| Personaje         | `attributes`                   | Objeto con los seis atributos del ejemplo, todos enteros positivos.                                    |
 
 El servidor ordena primero a los personajes activos por `partySlot` ascendente. **La posición 0 es activa.** Después aparecen las reservas por `name` ascendente y, en caso de empate, por `id` ascendente.
 
+En [progresión](character-progression.md), `levelCap` indica el tope, `isAtLevelCap` si se ha aplicado y `currentLevelExperience` el inicio del nivel. `nextLevelExperience` expresa el umbral acumulado siguiente y `experienceToNextLevel` la diferencia pendiente. Cero indica una mejora aún sin aplicar. `resourceLimits` contiene capacidades máximas, por ejemplo `{"spell_slot_1":3}` para Lyra de nivel 2. El gasto en curso se consulta en el combate.
+
 ### Errores de la consulta de grupo
+
+Un estado imposible produce 500 con `PROGRESSION_STATE_INCONSISTENT`, `UNSUPPORTED_PROGRESSION_CLASS`, `UNSUPPORTED_PROGRESSION_LEVEL` o `PROGRESSION_VALUE_OVERFLOW`. GET no modifica fichas.
 
 El cuerpo de error contiene únicamente el código estable `code`. Angular puede distinguir los dos casos de **404** y mostrar el mensaje correspondiente.
 
@@ -92,6 +104,8 @@ El cuerpo de error contiene únicamente el código estable `code`. Angular puede
 Consulta la [tabla REST y los ejemplos de intentos](adventure-flow.md#contrato-http). `GET /api/adventures` ofrece el entrenamiento y la guarida. `GET /api/adventure-runs/active` resuelve el intento actual, incluso si acaba de terminar un encuentro intermedio. `GET /api/adventure-runs/:runId` también recupera resultados. Para comenzar se envía `adventureId` por POST a `/api/adventure-runs`. Para continuar o abandonar se envían `expectedLastCombatId` y `expectedCombatVersion` por POST a `/api/adventure-runs/:runId/continue` o `/api/adventure-runs/:runId/abandon`. Un conflicto de revisión o fase devuelve 409 `ADVENTURE_STATE_CONFLICT`.
 
 El catálogo y cada intento incluyen `rewardPreview` (oro del grupo y XP por personaje o `null`). Los intentos incluyen también `grantedRewards` con `gold`, `experienceGrants` y `grantedAt` o `null` si no hubo concesión. Cada entrada contiene `characterId`, `characterName` y `xp`. El cliente recupera el recibo con GET por ID. Un recibo incoherente produce 500 con `REWARD_STATE_INCONSISTENT` o `INVALID_REWARD_RECEIPT`. Consulta los [ejemplos de recompensas](adventure-rewards.md#lecturas-y-contrato-http).
+
+Ambos inicios, `POST /api/adventure-runs` y `POST /api/combats`, pueden devolver `409 ADVENTURE_STATE_CONFLICT` si cambian los datos del candidato antes de confirmar. Consulta la actividad y espera una nueva decisión explícita.
 
 ## Combates de entrenamiento
 

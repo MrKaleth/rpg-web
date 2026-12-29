@@ -19,7 +19,7 @@ const cleric: CharacterInput = {
   classId: 'cleric',
   partySlot: 0,
   name: 'Luz',
-  level: 4,
+  level: 1,
   maxHp: 29,
   ...attributes,
 };
@@ -39,7 +39,7 @@ it('orders active characters by slot, includes slot zero and ignores reserve cla
     source: { type: 'CHARACTER', characterId: 'hero', classId: 'cleric' },
     side: 'PLAYER',
     name: 'Luz',
-    level: 4,
+    level: 1,
     maxHp: 29,
     currentHp: 29,
     armorClass: 15,
@@ -113,4 +113,27 @@ it('aborts on an unknown class or enemy instead of returning partial participant
     factory.build([cleric, { ...cleric, classId: 'unknown', partySlot: 1 }], content),
   ).toThrow(missing);
   expect(() => factory.build([cleric], { ...content, enemies: {} })).toThrow(missing);
+});
+
+it.each(['fighter', 'cleric', 'wizard'])(
+  'starts a new level two %s fully restored before rolling',
+  (classId) => {
+    const [actor] = factory.build([{ ...cleric, level: 2, classId }], content);
+    expect(actor).toMatchObject({
+      level: 2,
+      maxHp: 29,
+      currentHp: 29,
+      attributes,
+      abilities: content.classes[classId].abilities,
+    });
+    expect(actor.resources).toEqual(
+      classId === 'fighter' ? {} : { spell_slot_1: { current: 3, max: 3 } },
+    );
+  },
+);
+
+it('rejects a persistent level beyond the playable cap', () => {
+  expect(() => factory.build([{ ...cleric, level: 4 }], content)).toThrow(
+    'UNSUPPORTED_PROGRESSION_LEVEL',
+  );
 });

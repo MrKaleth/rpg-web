@@ -14,8 +14,18 @@ export interface Character {
   readonly partySlot: number | null;
   readonly level: number;
   readonly experience: number;
+  readonly progression: CharacterProgression;
+  readonly resourceLimits: Readonly<Record<string, number>>;
   readonly maxHp: number;
   readonly attributes: CharacterAttributes;
+}
+
+export interface CharacterProgression {
+  readonly levelCap: number;
+  readonly isAtLevelCap: boolean;
+  readonly currentLevelExperience: number;
+  readonly nextLevelExperience: number | null;
+  readonly experienceToNextLevel: number | null;
 }
 
 export interface CharacterAttributes {

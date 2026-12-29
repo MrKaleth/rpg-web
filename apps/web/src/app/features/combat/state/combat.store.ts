@@ -16,7 +16,7 @@ type Selection =
   | { type: 'END_TURN' }
   | { type: 'ABANDON' };
 
-type Reason = 'enter' | 'stale' | 'existing' | 'uncertain' | 'refresh';
+type Reason = 'enter' | 'stale' | 'existing' | 'partyChanged' | 'uncertain' | 'refresh';
 type Lookup = ({ id: string | null } | { runId: string | null }) & { reason: Reason };
 
 type CombatUiState =
@@ -333,11 +333,17 @@ export class CombatStore {
     this.playback.reset();
     this.confirmed.set(null);
     this.replaceId(null);
+    const notice =
+      reason === 'partyChanged'
+        ? 'El grupo ha cambiado.'
+        : reason === 'uncertain'
+          ? uncertainWrite
+          : undefined;
     if (run) {
       this.uiState.set({
         phase: 'between',
         run,
-        notice: reason === 'uncertain' ? uncertainWrite : undefined,
+        notice,
       });
     } else {
       this.uiState.set({
@@ -345,7 +351,7 @@ export class CombatStore {
         notice:
           reason === 'enter'
             ? undefined
-            : (reason === 'uncertain' ? uncertainWrite + ' ' : '') +
+            : (notice ? notice + ' ' : '') +
               'Ahora no hay ninguna aventura activa. Puedes iniciar otro entrenamiento.',
       });
     }
@@ -361,7 +367,8 @@ export class CombatStore {
     let notice: string | undefined;
     if (reason === 'stale') notice = 'El combate ha cambiado. Hemos actualizado la partida.';
     else if (reason === 'uncertain') notice = uncertainWrite + ' Hemos sincronizado el combate.';
-    else if (reason === 'existing') notice = 'Hemos recuperado la partida en curso.';
+    else if (reason === 'existing' || reason === 'partyChanged')
+      notice = 'Hemos recuperado la partida en curso.';
     else if (reason === 'refresh') notice = 'Hemos sincronizado el combate.';
     if (sameCombat && previous.version !== combat.version) {
       this.playback.addNotice(
@@ -407,6 +414,10 @@ export class CombatStore {
       return;
     }
     if (status === 409) {
+      if (id === null && code === 'ADVENTURE_STATE_CONFLICT') {
+        this.read({ runId: null, reason: 'partyChanged' });
+        return;
+      }
       if (id && (code === 'COMBAT_VERSION_CONFLICT' || code === 'COMBAT_ALREADY_FINISHED')) {
         this.read({ id, reason: 'stale' });
         return;

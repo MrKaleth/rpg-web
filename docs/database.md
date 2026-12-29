@@ -158,3 +158,9 @@ En Prisma 7 con TypeScript 6.0.3, algunos `select` e `include` anidados pueden d
 | Error al crear la base de sombra        | Revisa que el rol de desarrollo disponga de `CREATEDB`. Para aplicar solo migraciones existentes usa `npm run db:migrate:deploy`.            |
 | Drift o petición de reinicio            | Detén la operación. Contrasta el historial de Git, `_prisma_migrations` y los catálogos antes de preparar una corrección que preserve datos. |
 | Conflicto del seed                      | Comprueba los UUID, el propietario del grupo y las posiciones ocupadas. Conserva los datos existentes al investigar el conflicto.            |
+
+## Fichas heredadas de 7B
+
+[La progresión de 7C](character-progression.md) usa las seis tablas y las tres migraciones existentes. `experience` admite hasta 2 147 483 647. `max_hp` es un SMALLINT positivo de hasta 32 767. El CHECK de nivel sigue en 1–20 y la aplicación admite 1 y 2. Los recursos máximos se derivan de la clase y el nivel.
+
+Con una copia de seguridad verificada, ejecuta `npm run progression:check` y revisa el destino y las inconsistencias. Solo `npm run progression:reconcile` con confirmación explícita de la base aplica las mejoras históricas por grupo. Las migraciones, el seed, el arranque y las consultas no ejecutan esa regularización.
