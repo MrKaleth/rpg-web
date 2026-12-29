@@ -2,7 +2,7 @@
 
 RPG web de gestión de grupo y combate PvE por turnos inspirado en el SRD 5.2.1 de D&D 2024. El grupo incluye al protagonista y a compañeros reclutables. La progresión de referencia es de 20 niveles y el combate se desarrolla sin tablero táctico.
 
-Avanza por hitos hacia una primera experiencia jugable de principio a fin (vertical slice). Respeta el alcance del hito en curso. El Hito 1 solo cubre la infraestructura y la integración técnica.
+Avanza por hitos hacia una primera experiencia jugable de principio a fin (vertical slice). Respeta el alcance del hito en curso. El Hito 2 cubre la persistencia inicial. La consulta del grupo desde Angular corresponde al Hito 3.
 
 ## Arquitectura y límites
 
@@ -10,7 +10,13 @@ Avanza por hitos hacia una primera experiencia jugable de principio a fin (verti
 - `apps/web` (`@rpg/web`) usa Angular standalone, Signals y servicios. Consume la API REST mediante HTTP. No importes el motor desde Angular ni dupliques reglas de negocio en el cliente.
 - `apps/api` (`@rpg/api`) es un monolito modular NestJS. El backend tiene la autoridad sobre el estado de la partida. Importa el motor por su nombre público `@rpg/engine` y compílalo antes que la API.
 - `packages/engine` (`@rpg/engine`) contiene el motor en TypeScript puro. Centraliza las exportaciones en `src/index.ts`. Mantén el motor independiente de Angular, NestJS, Prisma y cualquier infraestructura.
-- Docker Compose gestiona PostgreSQL en local. Prisma 7 se incorporará en el Hito 2. La autenticación del Hito 8 usará sesiones persistentes, cookies HttpOnly, Argon2id y protección CSRF.
+- PostgreSQL 17 es la fuente de verdad. Usa el servicio nativo en Windows o Docker Compose como alternativa. La API comparte `PrismaService` con Prisma 7, `PrismaPg` y la configuración `POSTGRES_*` del `.env` raíz. La autenticación del Hito 8 usará sesiones persistentes, cookies HttpOnly, Argon2id y protección CSRF.
+
+## Persistencia
+
+- Usa la CLI local de `@rpg/api` mediante los scripts raíz. Mantén alineados Prisma, Client y el adaptador en la versión 7. El cliente ESM de `apps/api/src/generated/prisma/` se regenera con `npm run db:generate` y queda fuera de Git.
+- Tras `npm run db:format` y `npm run db:validate`, crea borradores con `npm run db:migrate:dev -- --name nombre --create-only`. Revisa los índices parciales y `CHECK` de [la guía de persistencia](docs/database.md). Versiona el SQL y conserva intactas las migraciones aplicadas.
+- Comprueba el destino local. Aplica migraciones existentes con `npm run db:migrate:deploy`, verifica `npm run db:migrate:status` y `npm run db:migrate:diff`. Los datos de desarrollo se crean explícitamente con `npm run db:seed`. Usa `npm run db:check` para leer el estado y `npm run test:db` para probar la integridad con rollback. Mantén `npm test` independiente de PostgreSQL.
 
 ## Decisiones previstas para el dominio
 

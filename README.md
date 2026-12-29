@@ -2,13 +2,13 @@
 
 RPG web de gestión de grupo y combate PvE por turnos inspirado en el SRD 5.2.1 de D&D 2024. El proyecto sirve para aprender arquitectura full-stack con Angular y NestJS y construir un juego de portfolio ampliable. El primer objetivo jugable será completar una aventura corta con un grupo de personajes.
 
-**Hito 1 · Infraestructura.** La pantalla técnica de Angular consulta a NestJS por HTTP y muestra si la API ha ejecutado el motor. PostgreSQL tiene configuración local independiente. La API aún no consulta la base de datos. El juego, la persistencia y la autenticación están pendientes.
+**Hito 2 · Persistencia inicial.** NestJS integra Prisma 7 y PostgreSQL. Una migración crea las cinco tablas de dominio y el seed prepara un grupo de desarrollo. La pantalla técnica de Angular sigue comprobando la API y el motor. La consulta del grupo desde la web corresponde al Hito 3.
 
 ## Inicio rápido
 
-Ejecuta los comandos desde la raíz del repositorio. Necesitas Node.js 24 LTS (desde 24.15.0), npm 11 y, para PostgreSQL, Docker con el complemento Compose y soporte para `up --wait`. Las CLI de Angular y NestJS se instalan con el proyecto.
+Ejecuta los comandos desde la raíz del repositorio. Necesitas Node.js 24 LTS (desde 24.15.0), npm 11 y PostgreSQL 17 nativo o mediante Docker Compose. Las CLI de Angular, NestJS y Prisma se instalan con el proyecto.
 
-Si utilizas nvm, selecciona la versión de [`.nvmrc`](.nvmrc) con `nvm install 24.24.0` y `nvm use 24.24.0`. Comprueba qué ejecutables utiliza la terminal e instala las dependencias de los tres workspaces.
+Selecciona la versión de [`.nvmrc`](.nvmrc) con `fnm use 24.24.0` o `nvm use 24.24.0`. Comprueba qué ejecutables utiliza la terminal e instala las dependencias de los tres workspaces.
 
 ```sh
 node --version
@@ -16,23 +16,39 @@ npm --version
 npm ci
 ```
 
-Crea el archivo local de configuración una sola vez. En PowerShell ejecuta `Copy-Item .env.example .env`. En Linux o macOS ejecuta `cp .env.example .env`. Si ya existe un `.env`, conserva tus valores.
+Crea la configuración local una sola vez. En PowerShell ejecuta `if (!(Test-Path .env)) { Copy-Item .env.example .env }`. En Linux o macOS usa `test -f .env || cp .env.example .env`. Rellena `POSTGRES_PASSWORD` en la copia y conserva tus valores si ya tenías un `.env`.
 
-Con Docker en marcha, valida la configuración e inicia PostgreSQL.
-
-```sh
-docker compose config --quiet
-npm run db:up
-docker compose ps
-```
-
-Para trabajar únicamente con la integración web, API y motor puedes omitir los tres comandos de Docker durante el Hito 1.
+Prepara [PostgreSQL nativo o Compose](#preparar-postgresql) y confirma que la conexión apunta a tu base local. Para inicializar un clon nuevo ejecuta lo siguiente.
 
 ```sh
+npm run db:generate
+npm run db:migrate:deploy
+npm run db:migrate:status
+npm run db:seed
+npm run db:check
 npm run dev
 ```
 
-Abre [RPG Web](http://localhost:4200/) cuando Angular indique que está listo. Deben aparecer **API · Conectada** y **Motor · Disponible** junto al nombre `@rpg/engine`. Usa **Volver a comprobar** para repetir la petición. Detén los procesos de desarrollo con `Ctrl+C`. PostgreSQL se detiene por separado con `npm run db:down`.
+Abre [RPG Web](http://localhost:4200/) cuando Angular indique que está listo. Deben aparecer **API · Conectada** y **Motor · Disponible** junto al nombre `@rpg/engine`. Usa **Volver a comprobar** para repetir la petición. Detén los procesos de desarrollo con `Ctrl+C`. Si elegiste Compose, detén PostgreSQL por separado con `npm run db:down`.
+
+### Preparar PostgreSQL
+
+**Windows con PostgreSQL 17.12 nativo.** Comprueba que el servicio esté en marcha y que la carpeta `bin` de PostgreSQL esté en el PATH con `psql --version`. Solo en una instalación nueva, si faltan el rol y la base, créalos con una cuenta administradora. Estos comandos de PowerShell piden las contraseñas de forma interactiva. Usa para el rol la misma contraseña que en el `.env` local.
+
+```powershell
+createuser -h 127.0.0.1 -p 5432 -U postgres --createdb --pwprompt rpg_local
+createdb -h 127.0.0.1 -p 5432 -U postgres --owner=rpg_local rpg_web
+```
+
+Verifica la identidad antes de migrar. Ajusta los parámetros si cambiaste los valores de ejemplo.
+
+```powershell
+psql -X -h 127.0.0.1 -p 5432 -U rpg_local -d rpg_web -W -c "SELECT current_database(), current_user, version()"
+```
+
+**Alternativa con Docker Compose.** Con Docker y Compose con soporte para `up --wait`, ejecuta `docker compose config --quiet` y `npm run db:up`. Elige otro `POSTGRES_PORT` en `.env` si el servidor nativo ya usa el 5432. Sigue las [comprobaciones del contenedor](docs/postgresql.md).
+
+En ambos casos, el rol necesita permisos para crear objetos en el esquema `public`. Para crear migraciones en desarrollo necesita también `CREATEDB`. Prisma usa una base de sombra temporal independiente. Mantén `rpg_web` como base de desarrollo exclusivamente.
 
 ## Arquitectura
 
@@ -41,8 +57,9 @@ Navegador → Angular SPA :4200
                 │ GET /api/health (proxy de desarrollo)
                 ▼
             NestJS + Express :3000 → @rpg/engine → getEngineInfo()
-
-Docker Compose → PostgreSQL :5432 (integración con la API prevista en el Hito 2)
+                │ PrismaService (conexión bajo demanda)
+                ▼
+            PrismaPg → PostgreSQL :5432 (nativo o Compose)
 ```
 
 | Ruta               | Paquete y responsabilidad                                                                                                       |
@@ -50,39 +67,64 @@ Docker Compose → PostgreSQL :5432 (integración con la API prevista en el Hito
 | `apps/web/`        | `@rpg/web` · Angular standalone, Router, SCSS y HttpClient. La ruta inicial representa el resultado de la petición con Signals. |
 | `apps/api/`        | `@rpg/api` · Monolito modular NestJS. Publica REST bajo `/api` y será la autoridad sobre la partida.                            |
 | `packages/engine/` | `@rpg/engine` · Biblioteca privada de TypeScript puro. Solo exporta la función técnica `getEngineInfo()`.                       |
-| `docs/`            | [Comprobaciones locales de PostgreSQL](docs/postgresql.md).                                                                     |
+| `apps/api/prisma/` | Esquema, migraciones SQL, seed y verificación de la base de datos.                                                              |
+| `docs/`            | [Modelo y persistencia](docs/database.md) y [comprobaciones de Docker Compose](docs/postgresql.md).                             |
 
 La raíz contiene los scripts y workspaces en `package.json`, el único `package-lock.json`, la configuración estricta común en `tsconfig.base.json`, ESLint y Prettier, `.env.example` y `docker-compose.yml`. [AGENTS.md](AGENTS.md) recoge los límites de cada capa y las decisiones futuras.
 
 ### Versiones de referencia
 
-| Herramientas                      | Versiones utilizadas                                                                 |
-| --------------------------------- | ------------------------------------------------------------------------------------ |
-| Node.js y npm                     | 24.24.0 LTS y 11.19.1                                                                |
-| Angular y CLI                     | 22.3.4 y 22.3.2                                                                      |
-| NestJS y CLI                      | 12.7.6 y 12.1.0                                                                      |
-| TypeScript y RxJS                 | 6.0.3 y 7.8.2                                                                        |
-| Vitest y Supertest                | 5.1.2 y 7.3.2                                                                        |
-| ESLint, Angular ESLint y Prettier | 10.17.0, 22.9.0 y 3.10.3                                                             |
-| Infraestructura local             | Imagen `postgres:17.12` fijada en Compose. Configuración validada con Compose 5.8.1. |
+| Herramientas                                 | Versiones utilizadas                                                                 |
+| -------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Node.js y npm                                | 24.24.0 LTS y 11.19.1                                                                |
+| Angular y CLI                                | 22.3.4 y 22.3.2                                                                      |
+| NestJS y CLI                                 | 12.7.6 y 12.1.0                                                                      |
+| TypeScript y RxJS                            | 6.0.3 y 7.8.2                                                                        |
+| Vitest y Supertest                           | 5.1.2 y 7.3.2                                                                        |
+| ESLint, Angular ESLint y Prettier            | 10.17.0, 22.9.0 y 3.10.3                                                             |
+| Prisma CLI, Client y adaptador PostgreSQL    | 7.10.0 en los tres paquetes de `@rpg/api`                                            |
+| PostgreSQL nativo, `pg`, `@types/pg` y `tsx` | 17.12, 8.23.1, 8.23.1 y 4.23.16                                                      |
+| Infraestructura local                        | Imagen `postgres:17.12` fijada en Compose. Configuración validada con Compose 5.8.1. |
 
-Node 24 está dentro de los rangos de compatibilidad de [Angular](https://angular.dev/reference/versions) y [Prisma 7](https://www.prisma.io/docs/orm/v7/reference/system-requirements). Este último se incorporará en el siguiente hito.
+Node 24 está dentro de los rangos de compatibilidad de [Angular](https://angular.dev/reference/versions) y [Prisma 7](https://www.prisma.io/docs/orm/v7/reference/system-requirements).
 
 ## Configuración local
 
 El archivo [`.env.example`](.env.example) contiene valores de ejemplo exclusivos para desarrollo. Git excluye `.env`. Las variables definidas en la terminal tienen prioridad.
 
-| Variable            | Ejemplo                       | Uso                                                                                                |
-| ------------------- | ----------------------------- | -------------------------------------------------------------------------------------------------- |
-| `NODE_ENV`          | `development`                 | Entorno de la API.                                                                                 |
-| `API_PORT`          | `3000`                        | Puerto de NestJS y destino del proxy de desarrollo.                                                |
-| `POSTGRES_HOST`     | `127.0.0.1`                   | Dirección para los clientes del equipo. La publicación de Docker queda restringida a esa interfaz. |
-| `POSTGRES_PORT`     | `5432`                        | Puerto del equipo que Docker redirige al 5432 del contenedor.                                      |
-| `POSTGRES_USER`     | `rpg_local`                   | Usuario inicial de PostgreSQL.                                                                     |
-| `POSTGRES_PASSWORD` | Valor local en `.env.example` | Contraseña inicial. Elige un valor propio antes del primer arranque.                               |
-| `POSTGRES_DB`       | `rpg_web`                     | Base de datos inicial.                                                                             |
+| Variable            | Ejemplo       | Uso                                                                                                |
+| ------------------- | ------------- | -------------------------------------------------------------------------------------------------- |
+| `NODE_ENV`          | `development` | Entorno de la API.                                                                                 |
+| `API_PORT`          | `3000`        | Puerto de NestJS y destino del proxy de desarrollo.                                                |
+| `POSTGRES_HOST`     | `127.0.0.1`   | Dirección para los clientes del equipo. La publicación de Docker queda restringida a esa interfaz. |
+| `POSTGRES_PORT`     | `5432`        | Puerto del equipo que Docker redirige al 5432 del contenedor.                                      |
+| `POSTGRES_USER`     | `rpg_local`   | Usuario inicial de PostgreSQL.                                                                     |
+| `POSTGRES_PASSWORD` | Vacío         | Contraseña local del rol. Rellena este campo en `.env`.                                            |
+| `POSTGRES_DB`       | `rpg_web`     | Base de datos inicial.                                                                             |
 
-NestJS carga el archivo raíz desde la ubicación de su módulo. El proxy de desarrollo se ejecuta en Node y usa únicamente `API_PORT` para construir el destino. Las credenciales de PostgreSQL quedan fuera de la aplicación del navegador. Reinicia los procesos después de cambiar el puerto.
+NestJS, la CLI de Prisma y los scripts comparten [la configuración de conexión](apps/api/src/database/database-config.ts). Node carga el archivo raíz desde la ubicación del módulo. La URL se construye en memoria con las cinco variables `POSTGRES_*` y codifica los caracteres especiales. Si la contraseña contiene `#` o espacios, delimítala con comillas simples en `.env`. Evita definir una segunda `DATABASE_URL`.
+
+El proxy de desarrollo se ejecuta en Node y usa únicamente `API_PORT` para construir el destino. Las credenciales de PostgreSQL quedan fuera de la aplicación del navegador. Reinicia los procesos después de cambiar el puerto.
+
+## Persistencia y migraciones
+
+El [generador de Prisma 7](https://www.prisma.io/docs/orm/v7/prisma-schema/overview/generators) escribe TypeScript en `apps/api/src/generated/prisma/` con imports ESM terminados en `.js`. Los scripts de compilación y prueba de la API, el seed y `db:check` lo generan antes de usarlo. La instalación, la compilación, el arranque y las pruebas ordinarias dejan las migraciones y el seed para su ejecución explícita. Puedes compilar y ejecutar `npm test` sin `.env` ni servidor de base de datos.
+
+El seed requiere `NODE_ENV=development` y un servidor local. En una base nueva, `db:check` debe mostrar un usuario `dev_player`, un grupo `Dev Party`, tres personajes (Dario, Lyra y Aldren), cero aventuras y cero combates. Al repetir el seed se conserva el progreso. Los valores iniciales sirven únicamente para desarrollo.
+
+Para cambiar [el esquema](apps/api/prisma/schema.prisma), parte de una base local al día. Revisa el borrador SQL antes de aplicarlo y conserva los índices parciales y los `CHECK` documentados en [la guía de persistencia](docs/database.md#revisión-de-futuras-migraciones).
+
+```sh
+npm run db:format
+npm run db:validate
+npm run db:migrate:dev -- --name change_example --create-only
+# Revisa el nuevo migration.sql y completa el SQL manual necesario.
+npm run db:migrate:dev
+npm run db:generate
+npm run db:migrate:status
+npm run db:migrate:diff
+npm run test:db
+```
 
 ## Compilación y dependencia interna
 
@@ -120,29 +162,40 @@ Ambas deben devolver HTTP 200 con el mismo contenido.
 
 - Para comprobar la recarga, cambia temporalmente el nombre devuelto en `packages/engine/src/index.ts`, espera al reinicio y pulsa **Volver a comprobar**. Restaura el valor original y repite.
 - Para simular una caída, detén `dev` y lanza solo `npm run dev:web`. La pantalla indicará que la API está sin conexión y el motor sin verificar. Ejecuta `npm run dev:api` en otra terminal y vuelve a comprobar.
-- El endpoint verifica la ejecución del motor. El estado de PostgreSQL se comprueba [por separado](docs/postgresql.md).
+- El endpoint verifica la ejecución del motor. Comprueba PostgreSQL por separado con `npm run db:check`.
 
 ## Comandos de la raíz
 
-| Comando                | Resultado                                                                                   |
-| ---------------------- | ------------------------------------------------------------------------------------------- |
-| `npm ci`               | Instala exactamente las dependencias del archivo de bloqueo.                                |
-| `npm run dev`          | Inicia API, motor y Angular con recarga.                                                    |
-| `npm run dev:api`      | Inicia la API y los compiladores de API y motor.                                            |
-| `npm run dev:web`      | Sirve Angular en el puerto 4200 con proxy.                                                  |
-| `npm run dev:engine`   | Compila el motor y observa cambios.                                                         |
-| `npm run build`        | Compila los tres workspaces en orden.                                                       |
-| `npm run build:engine` | Emite JavaScript y declaraciones del motor.                                                 |
-| `npm run build:api`    | Compila motor y API.                                                                        |
-| `npm run build:web`    | Genera la SPA optimizada.                                                                   |
-| `npm run start:api`    | Arranca la API ya compilada.                                                                |
-| `npm test`             | Compila el motor, comprueba los tipos de la API y ejecuta Vitest en API y web una sola vez. |
-| `npm run lint`         | Comprueba TypeScript, configuración JavaScript y plantillas Angular con ESLint.             |
-| `npm run format:check` | Comprueba el formato con Prettier.                                                          |
-| `npm run format`       | Aplica el formato de Prettier.                                                              |
-| `npm run db:up`        | Inicia PostgreSQL y espera a que pase el healthcheck.                                       |
-| `npm run db:logs`      | Sigue los registros de PostgreSQL hasta pulsar `Ctrl+C`.                                    |
-| `npm run db:down`      | Detiene el servicio y conserva el volumen nombrado.                                         |
+| Comando                     | Resultado                                                                                   |
+| --------------------------- | ------------------------------------------------------------------------------------------- |
+| `npm ci`                    | Instala exactamente las dependencias del archivo de bloqueo.                                |
+| `npm run dev`               | Inicia API, motor y Angular con recarga.                                                    |
+| `npm run dev:api`           | Inicia la API y los compiladores de API y motor.                                            |
+| `npm run dev:web`           | Sirve Angular en el puerto 4200 con proxy.                                                  |
+| `npm run dev:engine`        | Compila el motor y observa cambios.                                                         |
+| `npm run build`             | Compila los tres workspaces en orden.                                                       |
+| `npm run build:engine`      | Emite JavaScript y declaraciones del motor.                                                 |
+| `npm run build:api`         | Compila motor y API.                                                                        |
+| `npm run build:web`         | Genera la SPA optimizada.                                                                   |
+| `npm run start:api`         | Arranca la API ya compilada.                                                                |
+| `npm test`                  | Compila el motor, comprueba los tipos de la API y ejecuta Vitest en API y web una sola vez. |
+| `npm run lint`              | Comprueba TypeScript, configuración JavaScript y plantillas Angular con ESLint.             |
+| `npm run format:check`      | Comprueba el formato con Prettier.                                                          |
+| `npm run format`            | Aplica el formato de Prettier.                                                              |
+| `npm run db:generate`       | Genera el cliente Prisma de la API.                                                         |
+| `npm run db:validate`       | Valida el esquema.                                                                          |
+| `npm run db:format`         | Formatea el esquema.                                                                        |
+| `npm run db:migrate:dev`    | Crea y aplica migraciones de desarrollo. Acepta `-- --name nombre --create-only`.           |
+| `npm run db:migrate:status` | Comprueba el historial de migraciones.                                                      |
+| `npm run db:migrate:deploy` | Aplica migraciones versionadas pendientes.                                                  |
+| `npm run db:migrate:diff`   | Compara la base y el esquema Prisma. Devuelve 2 si hay diferencias.                         |
+| `npm run db:seed`           | Crea los datos iniciales de desarrollo que falten.                                          |
+| `npm run db:check`          | Verifica conexión, tablas y datos de desarrollo en una transacción de solo lectura.         |
+| `npm run db:studio`         | Abre Prisma Studio con la CLI local.                                                        |
+| `npm run test:db`           | Ejecuta las pruebas de integridad con PostgreSQL local y revierte sus escrituras.           |
+| `npm run db:up`             | Inicia PostgreSQL y espera a que pase el healthcheck.                                       |
+| `npm run db:logs`           | Sigue los registros de PostgreSQL hasta pulsar `Ctrl+C`.                                    |
+| `npm run db:down`           | Detiene el servicio y conserva el volumen nombrado.                                         |
 
 La prueba HTTP de NestJS usa Supertest y comprueba la llamada real a la función del motor. Las pruebas de Angular simulan respuestas de red y cubren la carga, la identificación del motor, la desconexión y el reintento.
 
@@ -158,4 +211,4 @@ La prueba HTTP de NestJS usa Supertest y comprueba la llamada real a la función
 
 ## Próximos hitos
 
-El Hito 2 incorporará Prisma 7, migraciones y datos iniciales. Después llegarán la consulta del grupo desde Angular, el motor de combate, la persistencia de partidas y la interfaz jugable. La aventura, la progresión, las sesiones y el despliegue quedan para etapas posteriores.
+El Hito 3 incorporará la consulta del grupo desde Angular mediante la API. Después llegarán el motor de combate, la persistencia de partidas y la interfaz jugable. La aventura, la progresión, las sesiones y el despliegue quedan para etapas posteriores.

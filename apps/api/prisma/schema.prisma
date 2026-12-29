@@ -1,0 +1,109 @@
+generator client {
+  provider               = "prisma-client"
+  output                 = "../src/generated/prisma"
+  moduleFormat           = "esm"
+  generatedFileExtension = "ts"
+  importFileExtension    = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum AdventureRunStatus {
+  ACTIVE
+  COMPLETED
+  FAILED
+  ABANDONED
+
+  @@map("adventure_run_status")
+}
+
+enum CombatStatus {
+  ACTIVE
+  VICTORY
+  DEFEAT
+
+  @@map("combat_status")
+}
+
+model User {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  username  String   @unique @db.VarChar(50)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  party     Party?
+
+  @@map("users")
+}
+
+model Party {
+  id            String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId        String         @unique @map("user_id") @db.Uuid
+  name          String         @db.VarChar(100)
+  gold          Int            @default(0)
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+  user          User           @relation(fields: [userId], references: [id], onDelete: Restrict)
+  characters    Character[]
+  adventureRuns AdventureRun[]
+
+  @@map("parties")
+}
+
+model Character {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  partyId       String   @map("party_id") @db.Uuid
+  name          String   @db.VarChar(50)
+  classId       String   @map("class_id") @db.VarChar(50)
+  companionId   String?  @map("companion_id") @db.VarChar(100)
+  isProtagonist Boolean  @default(false) @map("is_protagonist")
+  partySlot     Int?     @map("party_slot") @db.SmallInt
+  level         Int      @default(1) @db.SmallInt
+  experience    Int      @default(0)
+  strength      Int      @db.SmallInt
+  dexterity     Int      @db.SmallInt
+  constitution  Int      @db.SmallInt
+  intelligence  Int      @db.SmallInt
+  wisdom        Int      @db.SmallInt
+  charisma      Int      @db.SmallInt
+  maxHp         Int      @map("max_hp") @db.SmallInt
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  party         Party    @relation(fields: [partyId], references: [id], onDelete: Restrict)
+
+  @@unique([partyId, partySlot])
+  @@unique([partyId, companionId])
+  @@map("characters")
+}
+
+model AdventureRun {
+  id             String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  partyId        String             @map("party_id") @db.Uuid
+  adventureId    String             @map("adventure_id") @db.VarChar(100)
+  contentVersion String             @map("content_version") @db.VarChar(30)
+  status         AdventureRunStatus @default(ACTIVE)
+  startedAt      DateTime           @default(now()) @map("started_at") @db.Timestamptz(3)
+  finishedAt     DateTime?          @map("finished_at") @db.Timestamptz(3)
+  party          Party              @relation(fields: [partyId], references: [id], onDelete: Restrict)
+  combats        Combat[]
+
+  @@index([partyId])
+  @@map("adventure_runs")
+}
+
+model Combat {
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  adventureRunId String       @map("adventure_run_id") @db.Uuid
+  encounterId    String       @map("encounter_id") @db.VarChar(100)
+  encounterIndex Int          @map("encounter_index") @db.SmallInt
+  status         CombatStatus @default(ACTIVE)
+  snapshot       Json         @db.JsonB
+  version        Int          @default(0)
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  adventureRun   AdventureRun @relation(fields: [adventureRunId], references: [id], onDelete: Restrict)
+
+  @@unique([adventureRunId, encounterIndex])
+  @@map("combats")
+}

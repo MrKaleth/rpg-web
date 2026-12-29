@@ -1,0 +1,70 @@
+import type { Prisma } from '../src/generated/prisma/client.js';
+
+export const devUser = {
+  id: 'a55b0f1e-f4dc-41e7-b1a1-cdd135df7ee0',
+  username: 'dev_player',
+} satisfies Prisma.UserCreateManyInput;
+
+export const devParty = {
+  id: 'c94d5d8b-83c0-4a78-9c47-cb8ca9e5274a',
+  userId: devUser.id,
+  name: 'Dev Party',
+  gold: 0,
+} satisfies Prisma.PartyCreateManyInput;
+
+export const devCharacters = [
+  {
+    id: 'fdfe9881-f55f-4cc2-af6b-1ef57948ae74',
+    partyId: devParty.id,
+    name: 'Dario',
+    classId: 'fighter',
+    companionId: null,
+    isProtagonist: true,
+    partySlot: 0,
+    level: 1,
+    experience: 0,
+    strength: 16,
+    dexterity: 12,
+    constitution: 14,
+    intelligence: 10,
+    wisdom: 13,
+    charisma: 8,
+    maxHp: 12,
+  },
+  {
+    id: 'c0a2cca0-08f5-4b82-99a8-7784de12faf0',
+    partyId: devParty.id,
+    name: 'Lyra',
+    classId: 'cleric',
+    companionId: 'lyra',
+    isProtagonist: false,
+    partySlot: 1,
+    level: 1,
+    experience: 0,
+    strength: 10,
+    dexterity: 12,
+    constitution: 14,
+    intelligence: 10,
+    wisdom: 16,
+    charisma: 13,
+    maxHp: 10,
+  },
+  {
+    id: '7128d617-64cc-466e-94d9-0261d02cc14a',
+    partyId: devParty.id,
+    name: 'Aldren',
+    classId: 'wizard',
+    companionId: 'aldren',
+    isProtagonist: false,
+    partySlot: 2,
+    level: 1,
+    experience: 0,
+    strength: 8,
+    dexterity: 14,
+    constitution: 14,
+    intelligence: 16,
+    wisdom: 12,
+    charisma: 10,
+    maxHp: 8,
+  },
+] satisfies Prisma.CharacterCreateManyInput[];

@@ -4,17 +4,27 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "prisma": "prisma",
+    "db:generate": "prisma generate",
+    "db:seed": "npm run db:generate && prisma db seed",
+    "db:check": "npm run db:generate && tsx prisma/check.ts",
+    "prebuild": "npm run db:generate",
     "build": "nest build",
     "build:watch": "tsc -p tsconfig.build.json --watch --preserveWatchOutput",
     "start": "node dist/main.js",
     "start:watch": "node --watch dist/main.js",
-    "test": "tsc --noEmit && vitest run"
+    "pretest": "npm run db:generate",
+    "test": "tsc --noEmit && vitest run",
+    "test:db": "tsx test/run-integrity.ts"
   },
   "dependencies": {
     "@nestjs/common": "^12.7.6",
     "@nestjs/core": "^12.7.6",
     "@nestjs/platform-express": "^12.7.6",
+    "@prisma/adapter-pg": "7.10.0",
+    "@prisma/client": "7.10.0",
     "@rpg/engine": "0.1.0",
+    "pg": "8.23.1",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1"
   },
@@ -24,8 +34,11 @@
     "@nestjs/testing": "^12.7.6",
     "@types/express": "^5.0.0",
     "@types/node": "^24.0.0",
+    "@types/pg": "8.23.1",
     "@types/supertest": "^7.0.0",
+    "prisma": "7.10.0",
     "supertest": "^7.0.0",
+    "tsx": "4.23.16",
     "typescript": "~6.0.2",
     "vitest": "^5.1.2"
   }

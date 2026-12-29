@@ -1,6 +1,6 @@
-# Comprobar PostgreSQL en local
+# Comprobar PostgreSQL en Docker Compose
 
-La configuración de Compose del Hito 1 se validó con `config`. La prueba de ejecución quedó pendiente porque el entorno de verificación carecía de Docker Engine. Esta guía permite completarla sin crear tablas ni modificar datos de la aplicación.
+Esta alternativa al [servicio nativo](../README.md#preparar-postgresql) requiere Docker y Compose con soporte para `up --wait`. La configuración de Compose se validó con `config` en el Hito 1. Las pruebas de persistencia del Hito 2 se ejecutaron con PostgreSQL nativo.
 
 ## Arranque y estado
 
@@ -26,7 +26,7 @@ docker compose exec postgres psql -h 127.0.0.1 -U rpg_local -d rpg_web -W -c "SE
 docker compose exec postgres psql -U rpg_local -d rpg_web -c "SELECT schemaname, tablename FROM pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema');"
 ```
 
-Espera el usuario y la base de datos configurados en la primera consulta. En un volumen nuevo del Hito 1 la segunda debe devolver cero filas. Si aparecen tablas de otro proyecto, revisa la identidad del volumen antes de continuar y conserva los datos.
+Espera el usuario y la base de datos configurados en la primera consulta. En un volumen nuevo la segunda debe devolver cero filas. Si aparecen tablas de otro proyecto, revisa la identidad del volumen antes de continuar y conserva los datos. Después de seguir el [inicio rápido](../README.md#inicio-rápido) deben aparecer las cinco tablas de dominio y `_prisma_migrations`. El comando `npm run db:check` verifica la conexión desde el equipo.
 
 ## Persistencia y parada
 

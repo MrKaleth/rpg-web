@@ -1,0 +1,147 @@
+# Persistencia del Hito 2
+
+PostgreSQL 17.12 guarda el estado de la partida. La API NestJS accede a él mediante Prisma 7.10.0 y el adaptador `PrismaPg`. El [inicio rápido](../README.md#inicio-rápido) explica cómo preparar el entorno local. Ejecuta los comandos de esta guía desde la raíz.
+
+## Modelo relacional
+
+El [esquema Prisma](../apps/api/prisma/schema.prisma) usa modelos en singular y propiedades en camelCase. El diagrama muestra las claves y los campos principales con sus nombres en PostgreSQL. Prisma Migrate registra su historial en `_prisma_migrations`, aparte de las cinco tablas de dominio.
+
+```mermaid
+erDiagram
+    users ||--o| parties : posee
+    parties ||--o{ characters : agrupa
+    parties ||--o{ adventure_runs : inicia
+    adventure_runs ||--o{ combats : contiene
+
+    users {
+        uuid id PK
+        varchar username UK
+    }
+    parties {
+        uuid id PK
+        uuid user_id FK, UK
+        varchar name
+        integer gold
+    }
+    characters {
+        uuid id PK
+        uuid party_id FK
+        varchar class_id
+        varchar companion_id
+        boolean is_protagonist
+        smallint party_slot
+    }
+    adventure_runs {
+        uuid id PK
+        uuid party_id FK
+        varchar adventure_id
+        varchar content_version
+        adventure_run_status status
+    }
+    combats {
+        uuid id PK
+        uuid adventure_run_id FK
+        varchar encounter_id
+        smallint encounter_index
+        combat_status status
+        jsonb snapshot
+        integer version
+    }
+```
+
+- **`users`** identifica al jugador mediante un `username` único. La autenticación queda para el Hito 8.
+- **`parties`** guarda el nombre y el oro compartido. Cada grupo pertenece a un usuario y `UNIQUE (user_id)` permite como máximo un grupo por usuario.
+- **`characters`** guarda la identidad, el nivel, la experiencia, los seis atributos y los HP máximos de cada personaje. `UNIQUE (party_id, party_slot)` evita repetir posiciones activas y `UNIQUE (party_id, companion_id)` impide reclutar dos veces al mismo compañero. PostgreSQL admite varios `NULL` en ambos índices. Así caben varios personajes en reserva y varios sin identificador de compañero.
+- **`adventure_runs`** registra cada intento de un grupo, la versión del contenido y sus fechas. El estado inicial es `ACTIVE`. Los intentos terminados conservan su resultado `COMPLETED`, `FAILED` o `ABANDONED`.
+- **`combats`** conserva los encuentros de cada intento, incluidos los que terminan en `VICTORY` o `DEFEAT`. El estado inicial es `ACTIVE`. La clave única `(adventure_run_id, encounter_index)` permite ordenar los encuentros sin duplicar la posición actual en la aventura.
+
+PostgreSQL genera los UUID con `gen_random_uuid()`. Las claves foráneas obligatorias usan `ON DELETE RESTRICT` para proteger el historial. Las fechas son `timestamptz(3)`. La creación y el inicio usan `now()`. Prisma gestiona `updated_at` mediante `@updatedAt`, por lo que las escrituras SQL directas deben aportar ese valor.
+
+El índice ordinario sobre `adventure_runs.party_id` permite consultar todo el historial del grupo. Las demás claves foráneas ya encabezan índices únicos.
+
+## Contenido y estado del combate
+
+Las futuras definiciones de clases, compañeros, aventuras y encuentros vivirán en TypeScript o JSON. La partida las referencia mediante cadenas en `class_id`, `companion_id`, `adventure_id` y `encounter_id`. El motor calculará los valores derivados y distinguirá el personaje persistente del combatiente temporal.
+
+`combats.snapshot` es un `Json @db.JsonB` obligatorio sin valor predeterminado. Permite guardar y recuperar el estado anidado de un combate como una unidad sin añadir al personaje columnas para HP actuales u otros recursos temporales. Las claves, el estado del encuentro y su orden siguen disponibles para consultas relacionales.
+
+| Dato                             | Qué identifica                                                                            |
+| -------------------------------- | ----------------------------------------------------------------------------------------- |
+| `adventure_runs.content_version` | La versión del contenido estático utilizada por la aventura.                              |
+| `combats.version`                | La revisión de la fila, inicialmente 0. Permitirá detectar escrituras concurrentes.       |
+| `snapshot.schemaVersion`         | La futura versión de la estructura del JSON, que indicará cómo interpretarlo y validarlo. |
+
+El control de concurrencia y la validación del snapshot con Zod quedan para la implementación del combate.
+
+## SQL manual
+
+La sección manual de la [migración inicial](../apps/api/prisma/migrations/20261229125226_init/migration.sql) completa el SQL generado por Prisma. Estos índices únicos parciales solo restringen las filas que cumplen su predicado.
+
+| Índice                                 | Clave              | Predicado               |
+| -------------------------------------- | ------------------ | ----------------------- |
+| `characters_one_protagonist_per_party` | `party_id`         | `is_protagonist = TRUE` |
+| `adventure_runs_one_active_per_party`  | `party_id`         | `status = 'ACTIVE'`     |
+| `combats_one_active_per_adventure`     | `adventure_run_id` | `status = 'ACTIVE'`     |
+
+El primer índice garantiza **como máximo un protagonista por grupo**. La capa de aplicación deberá crear el grupo y su protagonista en la misma transacción para garantizar que exista uno. Los otros dos índices permiten conservar múltiples aventuras y combates finalizados.
+
+Los 14 `CHECK` personalizados aplican estas reglas a todas las escrituras.
+
+| Tabla        | Reglas                                                                                           |
+| ------------ | ------------------------------------------------------------------------------------------------ |
+| `parties`    | `gold >= 0`.                                                                                     |
+| `characters` | `level` entre 1 y 20, `experience >= 0`, `max_hp > 0`.                                           |
+| `characters` | `strength`, `dexterity`, `constitution`, `intelligence`, `wisdom` y `charisma` mayores que cero. |
+| `characters` | `party_slot` nulo o desde 0. El protagonista debe tener `companion_id` nulo.                     |
+| `combats`    | `encounter_index >= 0` y `version >= 0`.                                                         |
+
+## Revisión de futuras migraciones
+
+1. Parte de una base local con las migraciones versionadas aplicadas. Confirma la base y el usuario con `npm run db:check` y revisa `npm run db:migrate:status`. Prisma Migrate usa el permiso `CREATEDB` para crear una base temporal de comparación. Nunca uses `rpg_web` como base de sombra.
+2. Modifica el esquema, ejecuta `npm run db:format` y `npm run db:validate`. Genera un [borrador de migración](https://www.prisma.io/docs/orm/v7/prisma-migrate/workflows/customizing-migrations) con `npm run db:migrate:dev -- --name change_example --create-only`.
+3. Revisa el nuevo `migration.sql` antes de aplicarlo. Comprueba los cambios de nombres, los índices parciales y los `CHECK` de las columnas afectadas. Documenta el SQL manual en el borrador. Corrige una migración ya aplicada mediante otra nueva.
+4. Aplica el borrador revisado con `npm run db:migrate:dev` y regenera el cliente con `npm run db:generate`. Comprueba `npm run db:migrate:status` y `npm run db:migrate:diff`. Se espera un historial al día y ninguna diferencia entre el esquema de Prisma y la base local.
+5. Comprueba también el SQL manual con las consultas de solo lectura siguientes y con `npm run test:db`. Prisma puede omitir características ajenas a su modelo al comparar esquemas.
+
+```sql
+SELECT indexname, indexdef
+FROM pg_indexes
+WHERE schemaname = 'public' AND indexdef LIKE '% WHERE %'
+ORDER BY indexname;
+
+SELECT conrelid::regclass AS table_name, conname, pg_get_constraintdef(oid) AS definition
+FROM pg_constraint
+WHERE connamespace = 'public'::regnamespace AND contype = 'c'
+ORDER BY table_name, conname;
+```
+
+## Seed y comprobaciones
+
+El [seed](../apps/api/prisma/seed.ts) y las pruebas de integridad requieren `NODE_ENV=development` y un servidor local. En una base recién migrada puedes ejecutar dos veces esta secuencia.
+
+```sh
+npm run db:seed
+npm run db:check
+```
+
+El seed usa los [UUID fijos de desarrollo](../apps/api/prisma/development-data.ts) en una transacción. Crea los registros ausentes y conserva el oro, la experiencia, los atributos y las posiciones existentes. Si una identidad o una relación de propiedad entra en conflicto, revierte la operación.
+
+Ambas ejecuciones deben dejar el mismo usuario `dev_player`, un grupo `Dev Party`, tres personajes de nivel 1, cero aventuras y cero combates. Dario es el protagonista (`fighter`, posición 0), seguido de Lyra (`cleric`, 1) y Aldren (`wizard`, 2).
+
+- `npm run db:check` consulta la identidad de la conexión, la versión del servidor, los recuentos y la pertenencia de los personajes al grupo. Admite una base migrada pendiente del seed.
+- `npm run test:db` ejecuta las [pruebas de integridad](../apps/api/test/integrity.db-spec.ts) en PostgreSQL. Comprueba el código SQLSTATE y el nombre de la restricción en cada rechazo esperado, verifica la recuperación del JSONB y revierte sus escrituras.
+- `npm test` funciona sin PostgreSQL. El contrato de `GET /api/health` sigue limitado a la API y el motor.
+
+## Configuración y diagnóstico
+
+La [configuración de la CLI](../apps/api/prisma.config.ts) y el cliente usan las variables `POSTGRES_*` del entorno y del `.env` raíz. La terminal tiene prioridad. NestJS comparte un `PrismaService` por proceso. El generador `prisma-client` emite TypeScript en `apps/api/src/generated/prisma/` con imports `.js` compatibles con ESM y NodeNext.
+
+En Prisma 7 con TypeScript 6.0.3, algunos `select` e `include` anidados pueden dificultar la inferencia de tipos. El seed y las comprobaciones separan las consultas por entidad y compilan en modo estricto sin reproducir el problema. Si una nueva consulta falla, comprueba los tipos con `npm test`, reduce la selección a los campos necesarios y usa los tipos generados para validar los argumentos.
+
+| Síntoma                                 | Acción                                                                                                                                       |
+| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Cliente ausente o desactualizado        | Ejecuta `npm ci` si faltan dependencias y después `npm run db:generate`. Conserva los archivos generados fuera de Git.                       |
+| Conexión rechazada o usuario inesperado | Verifica servicio, puerto, variables de la terminal y `.env`. Comprueba si hay dos servidores locales escuchando en puertos distintos.       |
+| Error al crear la base de sombra        | Revisa que el rol de desarrollo disponga de `CREATEDB`. Para aplicar solo migraciones existentes usa `npm run db:migrate:deploy`.            |
+| Drift o petición de reinicio            | Detén la operación. Contrasta el historial de Git, `_prisma_migrations` y los catálogos antes de preparar una corrección que preserve datos. |
+| Conflicto del seed                      | Comprueba los UUID, el propietario del grupo y las posiciones ocupadas. Conserva los datos existentes al investigar el conflicto.            |
