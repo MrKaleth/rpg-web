@@ -2,9 +2,9 @@
 
 RPG web de gestión de grupo y combate PvE por turnos inspirado en el SRD 5.2.1 de D&D 2024. El proyecto sirve para aprender arquitectura full-stack con Angular y NestJS y construir un juego de portfolio ampliable. El primer objetivo jugable será completar una aventura corta con un grupo de personajes.
 
-**Hito 4 · Motor de combate.** El [motor de TypeScript](docs/combat-engine.md) permite jugar encuentros completos en memoria con iniciativa, habilidades, recursos, efectos y turnos de enemigos. Tras `npm ci`, ejecuta `npm run test:engine` para probarlo sin iniciar la aplicación ni PostgreSQL. La integración de los combates con la API y la interfaz llegará en los próximos hitos.
+**Hito 5 · Combate persistente por HTTP.** Ya puedes [jugar desde PowerShell](docs/api.md#jugar-desde-powershell) contra dos goblins. NestJS coordina el [motor](docs/combat-engine.md), guarda cada decisión en PostgreSQL y permite reanudar después de reiniciar la API. La [guía de persistencia del combate](docs/combat-persistence.md) explica las transacciones y la concurrencia.
 
-La pantalla [Mi grupo](http://localhost:4200/party) muestra el oro, los personajes activos y las reservas guardados en PostgreSQL. Angular consulta a NestJS por HTTP. El acceso es provisional, de solo lectura y exclusivo de desarrollo. La página inicial conserva la comprobación de la API y el motor.
+La pantalla [Mi grupo](http://localhost:4200/party) muestra el oro, los personajes activos y las reservas. La consulta del grupo sigue siendo de solo lectura. El acceso es provisional y exclusivo de desarrollo. Todos los clientes comparten la identidad configurada en el servidor.
 
 ## Inicio rápido
 
@@ -61,6 +61,8 @@ Navegador → Angular SPA :4200
                 │ Proxy de desarrollo
                 ▼
             NestJS + Express :3000 → GET /api/health → @rpg/engine
+                ├ GET y POST /api/combats… → CombatModule → ContentModule y @rpg/engine
+                │                                    └ CombatRepository → Prisma → PostgreSQL
                 │ GET /api/party
                 ▼
             PartyController → PartyService → CurrentUserService
@@ -88,7 +90,7 @@ La raíz contiene los scripts y workspaces en `package.json`, el único `package
 | NestJS y CLI                                 | 12.7.6 y 12.1.0                                                                      |
 | TypeScript y RxJS                            | 6.0.3 y 7.8.2                                                                        |
 | Vitest y Supertest                           | 5.1.2 y 7.3.2                                                                        |
-| Zod en `@rpg/engine`                         | 4.6.7                                                                                |
+| Zod en `@rpg/engine` y `@rpg/api`            | 4.6.7                                                                                |
 | ESLint, Angular ESLint y Prettier            | 10.17.0, 22.9.0 y 3.10.3                                                             |
 | Prisma CLI, Client y adaptador PostgreSQL    | 7.10.0 en los tres paquetes de `@rpg/api`                                            |
 | PostgreSQL nativo, `pg`, `@types/pg` y `tsx` | 17.12, 8.23.1, 8.23.1 y 4.23.16                                                      |
@@ -122,6 +124,12 @@ En `apps/api/src/modules/`, `UsersModule` exporta `CurrentUserService`. Solo con
 `PartyModule` atiende `GET /api/party`. `PartyService` consulta por el usuario resuelto y selecciona los campos necesarios del grupo y sus personajes con Prisma. PostgreSQL ordena los activos por posición y las reservas por nombre e identificador. `PartyMapper` agrupa los atributos y entrega el [contrato público](docs/api.md).
 
 Angular carga `apps/web/src/app/features/party/` al entrar en `/party`. `PartyApiService` utiliza la ruta relativa de la API. `PartyStore` mantiene los datos, la carga y los errores con Signals durante la vida de la página. Las listas de activos y reservas se derivan de la respuesta y conservan su orden.
+
+## Combate de entrenamiento
+
+Con la base preparada y `npm run dev` activo, consulta `GET /api/combats/active`. Una respuesta 204 indica que puedes crear una partida con `POST /api/combats`. Para continuar, selecciona una opción de `availableActions` y envía la intención junto con `expectedVersion` a `POST /api/combats/:combatId/actions`. El servidor resuelve el turno y las decisiones automáticas de los goblins. Si recibes un conflicto de versión, consulta el combate por su ID y revisa el nuevo menú.
+
+El entrenamiento empieza con los personajes activos, HP y recursos completos. Al acabar conserva el resultado del combate y deja intactos el oro y la progresión. La interfaz de combate llegará en el Hito 6. Consulta los [ejemplos de peticiones y respuestas](docs/api.md#combates-de-entrenamiento).
 
 ## Persistencia y migraciones
 
@@ -219,12 +227,12 @@ Ambas respuestas deben coincidir. Para probar **Reintentar**, arranca únicament
 | `npm run db:seed`           | Crea los datos iniciales de desarrollo que falten.                                          |
 | `npm run db:check`          | Verifica conexión, tablas y datos de desarrollo en una transacción de solo lectura.         |
 | `npm run db:studio`         | Abre Prisma Studio con la CLI local.                                                        |
-| `npm run test:db`           | Ejecuta las pruebas de integridad con PostgreSQL local y revierte sus escrituras.           |
+| `npm run test:db`           | Compila el motor y comprueba integridad, API y concurrencia con PostgreSQL local.           |
 | `npm run db:up`             | Inicia PostgreSQL y espera a que pase el healthcheck.                                       |
 | `npm run db:logs`           | Sigue los registros de PostgreSQL hasta pulsar `Ctrl+C`.                                    |
 | `npm run db:down`           | Detiene el servicio y conserva el volumen nombrado.                                         |
 
-`npm test` comprueba la API con Supertest y dobles de Prisma, además de los servicios, las señales y la interfaz de Angular con HTTP simulado. `npm run test:db` prueba también `GET /api/party` con dos usuarios temporales y una transacción de Prisma que se revierte al terminar.
+`npm test` ejecuta las pruebas del motor, la API y Angular sin conexión a PostgreSQL. `npm run test:db` comprueba las restricciones y la consulta del grupo en transacciones que se revierten. Para comprobar los combates entre conexiones independientes utiliza usuarios temporales y limpia únicamente sus datos al terminar.
 
 ## Problemas habituales
 
@@ -238,4 +246,4 @@ Ambas respuestas deben coincidir. Para probar **Reintentar**, arranca únicament
 
 ## Próximos hitos
 
-El Hito 5 integrará el motor con la API y la persistencia de snapshots JSONB. Después llegarán la interfaz jugable, la aventura, la progresión, las sesiones y el despliegue.
+El Hito 6 incorporará la interfaz jugable de combate en Angular. Después llegarán la aventura, la progresión, las sesiones y el despliegue.

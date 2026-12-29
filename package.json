@@ -25,7 +25,7 @@
     "format:check": "prettier --check .",
     "test": "npm run build:engine && npm run test:engine && npm test -w @rpg/api && npm test -w @rpg/web",
     "test:engine": "npm test -w @rpg/engine",
-    "test:db": "npm run test:db -w @rpg/api",
+    "test:db": "npm run build:engine && npm run test:db -w @rpg/api",
     "db:generate": "npm run db:generate -w @rpg/api",
     "db:validate": "npm run prisma -w @rpg/api -- validate",
     "db:format": "npm run prisma -w @rpg/api -- format",

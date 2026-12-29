@@ -1,6 +1,6 @@
 # Contratos REST
 
-Las dos consultas son de solo lectura, se envían sin cuerpo y devuelven JSON. En desarrollo, Angular usa rutas relativas bajo `/api` y el proxy las reenvía a NestJS.
+En desarrollo, Angular usa rutas relativas bajo `/api` y el proxy las reenvía a NestJS. Las consultas de salud y grupo son de solo lectura. Los [combates de entrenamiento](#combates-de-entrenamiento) ya se pueden jugar desde [PowerShell](#jugar-desde-powershell).
 
 ## `GET /api/health`
 
@@ -84,3 +84,292 @@ El cuerpo de error contiene únicamente el código estable `code`. Angular puede
 | 404  | `PARTY_NOT_FOUND`       | El usuario existe y aún carece de grupo.                      |
 | 500  | `INTERNAL_SERVER_ERROR` | El servidor encontró un error inesperado.                     |
 | 503  | `DATABASE_UNAVAILABLE`  | La API detectó que la base de datos no está disponible.       |
+
+## Combates de entrenamiento
+
+Estas rutas comparten la identidad provisional de `GET /api/party`. Todos los clientes del mismo servidor de desarrollo pueden tomar decisiones por el mismo grupo. El servidor selecciona usuario, grupo, aventura y actor. Las rutas rechazan parámetros de consulta, cuerpos en los GET y campos adicionales en los POST. Envía los cuerpos como `application/json`.
+
+| Petición                              | Éxito     | Resultado                                                                  |
+| ------------------------------------- | --------- | -------------------------------------------------------------------------- |
+| `POST /api/combats`                   | 201       | Nuevo entrenamiento, primera decisión o desenlace inmediato.               |
+| `GET /api/combats/active`             | 200 o 204 | Combate en curso o respuesta sin cuerpo.                                   |
+| `GET /api/combats/:combatId`          | 200       | Combate del usuario, aunque haya terminado.                                |
+| `POST /api/combats/:combatId/actions` | 200       | Una decisión y todo el avance automático hasta el siguiente punto estable. |
+
+### Cómo interpretar la respuesta
+
+El [DTO común](../apps/api/src/modules/combat/dto/combat-response.dto.ts) presenta `combatId`, `adventureRunId`, `version`, `status`, `encounter`, `state`, `availableActions` y `events`. Guarda la última respuesta correcta para decidir sobre su versión. Los ejemplos de abajo son **extractos de una misma partida real** con una copia temporal del grupo inicial. Los comandos de PowerShell obtienen sus propios identificadores.
+
+- `state.initiativeOrder` contiene los identificadores locales en orden de turno. `turnIndex` empieza en 0. `activeCombatantId` identifica al personaje que espera una orden y vale `null` al terminar.
+- `state.combatants` es un diccionario por identificador local. Cada entrada aporta `id`, `name`, `side`, `source` con tipo y clase o enemigo, `level`, `initiative`, `currentHp`, `maxHp`, `effectiveArmorClass`, `resources` y `effects`. Los caídos permanecen en el orden de iniciativa.
+- `availableActions` contiene una opción por selección legal, incluidas las combinaciones de habilidad y objetivo y la intención `END_TURN`. `ability` describe la habilidad para el menú. Envía solo la intención. La lista queda vacía al terminar.
+- `events` contiene los [hechos de la operación](combat-engine.md#hechos-del-encuentro) en orden. Los GET devuelven una lista vacía. La [guía de persistencia](combat-persistence.md) explica el estado guardado y las transacciones.
+
+### `POST /api/combats`
+
+Acepta un cuerpo vacío o `{}`. Empieza el encuentro Patrulla de goblins con HP y recursos completos. Un goblin ganó la iniciativa en esta ejecución y dejó a Aldren con 4 de 8 HP. La respuesta 201 ya incluye ese ataque y el turno de Aldren. Se muestran una opción y parte de los eventos.
+
+```json
+{
+  "combatId": "3df3d39f-0617-4c3e-8157-9633da253244",
+  "adventureRunId": "68245cb4-91ee-488f-8ab7-e1a379ead0ff",
+  "version": 0,
+  "status": "ACTIVE",
+  "encounter": {
+    "id": "goblin-patrol",
+    "name": "Patrulla de goblins"
+  },
+  "state": {
+    "round": 1,
+    "phase": "AWAITING_ACTION",
+    "turnIndex": 1,
+    "activeCombatantId": "p3",
+    "initiativeOrder": ["e2", "p3", "p1", "e1", "p2"],
+    "outcome": null
+  },
+  "events": [
+    {
+      "type": "DAMAGE_DEALT",
+      "actorId": "e2",
+      "targetId": "p3",
+      "abilityId": "bite",
+      "damageType": "PIERCING",
+      "rolls": [3],
+      "modifier": 1,
+      "halved": false,
+      "amount": 4,
+      "remainingHp": 4
+    },
+    {
+      "type": "TURN_ENDED",
+      "actorId": "e2",
+      "round": 1
+    },
+    {
+      "type": "TURN_STARTED",
+      "actorId": "p3",
+      "round": 1
+    }
+  ],
+  "availableActions": [
+    {
+      "type": "USE_ABILITY",
+      "abilityId": "fire-bolt",
+      "targetIds": ["e2"],
+      "ability": {
+        "name": "Proyectil ígneo",
+        "description": "Lanza una chispa que inflige 1d10 de daño de fuego a un enemigo.",
+        "category": "SPELL",
+        "targeting": "SINGLE_ENEMY",
+        "actionCost": "ACTION",
+        "resourceCost": null
+      }
+    }
+  ]
+}
+```
+
+### `GET /api/combats/active`
+
+Realiza la consulta sin cuerpo. Si el usuario tiene grupo y no hay combate en curso, la respuesta es 204 sin cuerpo. En una reanudación, la respuesta 200 permite reconstruir la pantalla sin volver a tirar dados. Este extracto corresponde a la recuperación después de la primera acción y de reiniciar NestJS.
+
+```json
+{
+  "combatId": "3df3d39f-0617-4c3e-8157-9633da253244",
+  "version": 1,
+  "status": "ACTIVE",
+  "state": {
+    "round": 1,
+    "phase": "AWAITING_ACTION",
+    "turnIndex": 2,
+    "activeCombatantId": "p1",
+    "initiativeOrder": ["e2", "p3", "p1", "e1", "p2"],
+    "outcome": null
+  },
+  "events": []
+}
+```
+
+### `GET /api/combats/:combatId`
+
+Sustituye `:combatId` por el UUID devuelto al crear el combate. Por ejemplo, `GET /api/combats/3df3d39f-0617-4c3e-8157-9633da253244` recuperó este resultado al finalizar. Consultar un combate ajeno o inexistente produce el mismo 404.
+
+```json
+{
+  "combatId": "3df3d39f-0617-4c3e-8157-9633da253244",
+  "version": 2,
+  "status": "VICTORY",
+  "state": {
+    "round": 1,
+    "phase": "FINISHED",
+    "activeCombatantId": null,
+    "outcome": "VICTORY"
+  },
+  "availableActions": [],
+  "events": []
+}
+```
+
+### `POST /api/combats/:combatId/actions`
+
+`expectedVersion` es un entero entre 0 y 2 147 483 646. Se reserva espacio para incrementar la columna `INTEGER`. Los identificadores internos admiten hasta 100 caracteres alfanuméricos ASCII, guion y guion bajo, con primer carácter alfanumérico. `targetIds` admite hasta 32 entradas en el transporte. El motor exige un único destinatario para las habilidades individuales y `[]` para las colectivas o sobre uno mismo.
+
+Esta primera decisión usó la opción de Proyectil ígneo contra el goblin `e2`. Se envió a `POST /api/combats/3df3d39f-0617-4c3e-8157-9633da253244/actions`.
+
+```json
+{
+  "expectedVersion": 0,
+  "action": {
+    "type": "USE_ABILITY",
+    "abilityId": "fire-bolt",
+    "targetIds": ["e2"]
+  }
+}
+```
+
+La respuesta 200 pasó a la versión 1. El ataque obtuvo 17 contra CA 13. El dado de daño dio 9 y el goblin perdió los 7 HP que tenía. Dario quedó a la espera de una orden.
+
+```json
+{
+  "version": 1,
+  "status": "ACTIVE",
+  "state": {
+    "round": 1,
+    "phase": "AWAITING_ACTION",
+    "activeCombatantId": "p1"
+  },
+  "events": [
+    {
+      "type": "ABILITY_USED",
+      "actorId": "p3",
+      "abilityId": "fire-bolt",
+      "targetIds": ["e2"]
+    },
+    {
+      "type": "ATTACK_ROLLED",
+      "actorId": "p3",
+      "targetId": "e2",
+      "abilityId": "fire-bolt",
+      "roll": 12,
+      "modifier": 5,
+      "total": 17,
+      "armorClass": 13,
+      "hit": true,
+      "critical": false
+    },
+    {
+      "type": "DAMAGE_DEALT",
+      "actorId": "p3",
+      "targetId": "e2",
+      "abilityId": "fire-bolt",
+      "damageType": "FIRE",
+      "rolls": [9],
+      "modifier": 0,
+      "halved": false,
+      "amount": 7,
+      "remainingHp": 0
+    },
+    {
+      "type": "COMBATANT_DEFEATED",
+      "targetId": "e2"
+    },
+    {
+      "type": "TURN_ENDED",
+      "actorId": "p3",
+      "round": 1
+    },
+    {
+      "type": "TURN_STARTED",
+      "actorId": "p1",
+      "round": 1
+    }
+  ]
+}
+```
+
+Para pasar el turno, la intención mínima sobre esa revisión sería `{ "expectedVersion": 1, "action": { "type": "END_TURN" } }`. El servidor rechaza `actorId`, datos de presentación, tiradas, costes calculados y cambios de estado enviados por el cliente.
+
+### Errores de combate
+
+| HTTP | Códigos                                                                                                                            | Cómo interpretarlos                                                                         |
+| ---- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| 400  | `INVALID_REQUEST`, `INVALID_COMBAT_ID`                                                                                             | Corrige los campos, el JSON o el UUID.                                                      |
+| 403  | `DEV_ACCESS_DISABLED`                                                                                                              | La API requiere el entorno de desarrollo.                                                   |
+| 404  | `DEV_USER_NOT_FOUND`, `PARTY_NOT_FOUND`, `COMBAT_NOT_FOUND`                                                                        | Falta el recurso o el combate queda fuera del usuario actual.                               |
+| 409  | `ACTIVE_COMBAT_EXISTS`, `ACTIVE_ADVENTURE_EXISTS`, `PARTY_NOT_READY`                                                               | Consulta el combate activo o comprueba los participantes.                                   |
+| 409  | `COMBAT_VERSION_CONFLICT`, `COMBAT_ALREADY_FINISHED`                                                                               | Vuelve a leer el combate por ID. Descarta la orden anterior y decide sobre el nuevo estado. |
+| 422  | `UNKNOWN_ABILITY`, `ABILITY_NOT_KNOWN`, `INVALID_TARGET`, `INVALID_TARGET_COUNT`, `INSUFFICIENT_ACTIONS`, `INSUFFICIENT_RESOURCES` | La forma es válida pero la intención es ilegal. Consulta las opciones del turno.            |
+| 500  | `INVALID_COMBAT_SNAPSHOT`, `UNSUPPORTED_SNAPSHOT_VERSION`, `CONTENT_VERSION_NOT_FOUND`, `CONTENT_NOT_FOUND`                        | Revisa la coherencia de los datos y el catálogo. Se conserva el documento guardado.         |
+| 500  | `COMBAT_ENGINE_ERROR`, `INTERNAL_SERVER_ERROR`                                                                                     | El servidor no pudo completar la operación.                                                 |
+| 503  | `DATABASE_UNAVAILABLE`                                                                                                             | Comprueba PostgreSQL con `npm run db:check`.                                                |
+
+Si otra petición ha confirmado una acción sobre la misma revisión, se recibe HTTP 409 con `{ "code": "COMBAT_VERSION_CONFLICT" }`. El servidor descarta los eventos de la operación perdedora. Este control impide aplicar dos decisiones a una revisión. No garantiza idempotencia HTTP.
+
+### Jugar desde PowerShell
+
+Arranca `npm run dev` en la raíz y ejecuta estos bloques en otra ventana de PowerShell. El primer bloque recupera la partida si existe y crea un entrenamiento si recibe 204. Las acciones modifican el combate de desarrollo.
+
+```powershell
+$base = 'http://127.0.0.1:3000/api/combats'
+$combat = Invoke-RestMethod -Uri "$base/active"
+if (-not $combat) {
+    $combat = Invoke-RestMethod -Method Post -Uri $base -ContentType 'application/json' -Body '{}'
+}
+$url = "$base/$($combat.combatId)"
+$combat.events | Format-Table type, actorId, targetId, amount
+$combat = Invoke-RestMethod -Uri $url
+$combat.state.combatants | ConvertTo-Json -Depth 6
+$combat.availableActions | Format-Table type, abilityId, targetIds
+```
+
+Para ejecutar una habilidad, usa una opción ofrecida. Esta función conserva el array vacío de los ataques colectivos y excluye la descripción de presentación.
+
+```powershell
+function Invoke-CombatDecision($Encounter, $Option) {
+    $action = @{ type = $Option.type }
+    if ($Option.type -eq 'USE_ABILITY') {
+        $action.abilityId = $Option.abilityId
+        $action.targetIds = @($Option.targetIds)
+    }
+    $body = @{ expectedVersion = $Encounter.version; action = $action } | ConvertTo-Json -Depth 6
+    $endpoint = "$base/$($Encounter.combatId)/actions"
+    Invoke-RestMethod -Method Post -Uri $endpoint -ContentType 'application/json' -Body $body
+}
+
+$option = $combat.availableActions | Where-Object type -eq 'USE_ABILITY' | Select-Object -First 1
+if ($option) {
+    $previous = $combat
+    $combat = Invoke-CombatDecision $combat $option
+    $combat.events | Format-Table type, actorId, targetId, amount, remainingHp
+}
+```
+
+Para comprobar un conflicto, repite deliberadamente la petición anterior con su versión antigua. El bloque solo debe ejecutarse tras una acción correcta. La recuperación por identificador también funciona si esa acción terminó el combate.
+
+```powershell
+if ($option -and $combat.version -gt $previous.version) {
+    try {
+        Invoke-CombatDecision $previous $option
+    } catch {
+        if ([int]$_.Exception.Response.StatusCode -ne 409) { throw }
+        $_.ErrorDetails.Message
+    }
+    $combat = Invoke-RestMethod -Uri $url
+}
+```
+
+Para pasar un turno y continuar con otra decisión, vuelve a consultar el menú que entrega cada respuesta. Puedes repetir las últimas líneas hasta que `status` sea `VICTORY` o `DEFEAT`.
+
+```powershell
+if ($combat.status -eq 'ACTIVE') {
+    $combat = Invoke-CombatDecision $combat @{ type = 'END_TURN' }
+}
+$combat.availableActions | Format-Table type, abilityId, targetIds
+if ($combat.status -eq 'ACTIVE') {
+    $option = $combat.availableActions | Where-Object type -eq 'USE_ABILITY' | Select-Object -First 1
+    $combat = Invoke-CombatDecision $combat $option
+}
+$combat | Select-Object combatId, status, version
+```
+
+Tras un reinicio, conserva `$url` para consultar ese combate concreto o ejecuta de nuevo `Invoke-RestMethod -Uri "$base/active"`. Cuando termine el entrenamiento se podrá iniciar otro con el primer bloque.

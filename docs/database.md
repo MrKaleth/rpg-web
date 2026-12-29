@@ -1,4 +1,4 @@
-# Persistencia del Hito 2
+# Persistencia en PostgreSQL
 
 PostgreSQL 17.12 guarda el estado de la partida. La API NestJS accede a él mediante Prisma 7.10.0 y el adaptador `PrismaPg`. El [inicio rápido](../README.md#inicio-rápido) explica cómo preparar el entorno local. Ejecuta los comandos de esta guía desde la raíz.
 
@@ -61,17 +61,17 @@ El índice ordinario sobre `adventure_runs.party_id` permite consultar todo el h
 
 ## Contenido y estado del combate
 
-Las futuras definiciones de clases, compañeros, aventuras y encuentros vivirán en TypeScript o JSON. La partida las referencia mediante cadenas en `class_id`, `companion_id`, `adventure_id` y `encounter_id`. El motor calculará los valores derivados y distinguirá el personaje persistente del combatiente temporal.
+Las [definiciones de entrenamiento](../apps/api/src/modules/content/training.ts) viven en TypeScript. La partida referencia su contenido mediante `class_id`, `adventure_id` y `encounter_id`. La API crea un combatiente temporal por personaje activo y por instancia de enemigo. El motor calcula los valores derivados.
 
 `combats.snapshot` es un `Json @db.JsonB` obligatorio sin valor predeterminado. Permite guardar y recuperar el estado anidado de un combate como una unidad sin añadir al personaje columnas para HP actuales u otros recursos temporales. Las claves, el estado del encuentro y su orden siguen disponibles para consultas relacionales.
 
-| Dato                             | Qué identifica                                                                            |
-| -------------------------------- | ----------------------------------------------------------------------------------------- |
-| `adventure_runs.content_version` | La versión del contenido estático utilizada por la aventura.                              |
-| `combats.version`                | La revisión de la fila, inicialmente 0. Permitirá detectar escrituras concurrentes.       |
-| `snapshot.schemaVersion`         | La futura versión de la estructura del JSON, que indicará cómo interpretarlo y validarlo. |
+| Dato                             | Qué identifica                                                                |
+| -------------------------------- | ----------------------------------------------------------------------------- |
+| `adventure_runs.content_version` | La versión del contenido estático utilizada por la aventura.                  |
+| `combats.version`                | Revisión de la fila. Comienza en 0 y aumenta una vez por decisión confirmada. |
+| `snapshot.schemaVersion`         | Versión 1 de la estructura JSON validada por el motor.                        |
 
-El control de concurrencia y la validación del snapshot con Zod quedan para la implementación del combate.
+El [flujo de persistencia](combat-persistence.md) usa las tablas existentes. `CombatRepository` crea juntos la aventura y el combate. Guarda el documento validado con Zod en `AWAITING_ACTION` o `FINISHED`. Cada actualización exige el identificador, la versión esperada, el estado activo y la asociación con la aventura del propietario. Una victoria cierra el entrenamiento como `COMPLETED` y una derrota como `FAILED`. El cierre es atómico. Ninguna decisión modifica la ficha persistente del personaje.
 
 ## SQL manual
 
@@ -126,10 +126,10 @@ npm run db:check
 
 El seed usa los [UUID fijos de desarrollo](../apps/api/prisma/development-data.ts) en una transacción. Crea los registros ausentes y conserva el oro, la experiencia, los atributos y las posiciones existentes. Si una identidad o una relación de propiedad entra en conflicto, revierte la operación.
 
-Ambas ejecuciones deben dejar el mismo usuario `dev_player`, un grupo `Dev Party`, tres personajes de nivel 1, cero aventuras y cero combates. Dario es el protagonista (`fighter`, posición 0), seguido de Lyra (`cleric`, 1) y Aldren (`wizard`, 2).
+En una base recién migrada sin partidas, ambas ejecuciones dejan el usuario `dev_player`, un grupo `Dev Party`, tres personajes de nivel 1, cero aventuras y cero combates. Dario es el protagonista (`fighter`, posición 0), seguido de Lyra (`cleric`, 1) y Aldren (`wizard`, 2). El seed conserva las partidas existentes.
 
 - `npm run db:check` consulta la identidad de la conexión, la versión del servidor, los recuentos y la pertenencia de los personajes al grupo. Admite una base migrada pendiente del seed.
-- `npm run test:db` ejecuta las [pruebas de integridad](../apps/api/test/integrity.db-spec.ts) en PostgreSQL. Comprueba el código SQLSTATE y el nombre de la restricción en cada rechazo esperado, verifica la recuperación del JSONB y revierte sus escrituras.
+- `npm run test:db` ejecuta las [pruebas de integridad](../apps/api/test/integrity.db-spec.ts) en PostgreSQL. Comprueba el código SQLSTATE y el nombre de la restricción en cada rechazo esperado, verifica la recuperación del JSONB y revierte sus escrituras. Las [pruebas HTTP de combate](../apps/api/test/combat.db-spec.ts) confirman datos temporales para hacerlos visibles desde conexiones independientes, verifican concurrencia y reanudación y retiran únicamente los registros de esos usuarios temporales.
 - `npm test` funciona sin PostgreSQL. El contrato de `GET /api/health` sigue limitado a la API y el motor.
 
 ## Configuración y diagnóstico

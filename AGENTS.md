@@ -2,7 +2,7 @@
 
 RPG web de gestión de grupo y combate PvE por turnos inspirado en el SRD 5.2.1 de D&D 2024. El grupo incluye al protagonista y a compañeros reclutables. La progresión de referencia es de 20 niveles y el combate se desarrolla sin tablero táctico.
 
-Avanza por hitos hacia una primera experiencia jugable de principio a fin (vertical slice). Respeta el alcance del hito en curso. El Hito 4 incluye el motor de combate independiente y sus pruebas. La integración de combates en NestJS y PostgreSQL corresponde al Hito 5.
+Avanza por hitos hacia una primera experiencia jugable de principio a fin (vertical slice). Respeta el alcance del hito en curso. El Hito 5 permite jugar un entrenamiento por HTTP y reanudarlo desde PostgreSQL. La interfaz de combate corresponde al Hito 6.
 
 ## Arquitectura y límites
 
@@ -29,8 +29,15 @@ Avanza por hitos hacia una primera experiencia jugable de principio a fin (verti
 - Consulta la [guía del motor](docs/combat-engine.md). Separa el `Character` persistente del `Combatant` temporal y distingue estado, intenciones y eventos. Evita Event Sourcing y lenguajes de reglas personalizados.
 - Conserva las entradas inmutables e inyecta el catálogo y `DiceRoller` mediante `CombatContext`. Usa `createCombat()`, `executeAction()`, `advanceCombat()` y `getAvailableActions()`. Respeta el límite de 100 pasos automáticos por llamada.
 - Define el contenido estático en TypeScript o JSON mediante `AbilityDefinition`. Distingue `EffectDefinition` de `ActiveEffect`. Comparte las reglas de objetivos, costes y resolución entre jugador e IA. Mantén la economía de acciones ampliable.
-- Valida snapshots con `combatSnapshotSchema.safeParse()` solo en `AWAITING_ACTION` o `FINISHED`. Para el Hito 5, guarda en JSONB el estado con `schemaVersion` y mantén la columna de concurrencia `version` fuera del motor.
+- Valida snapshots con `combatSnapshotSchema.safeParse()` solo en `AWAITING_ACTION` o `FINISHED`. Guarda el objeto en JSONB. Separa la estructura `schemaVersion`, la revisión de concurrencia `version` y el catálogo `contentVersion`.
 - Ejecuta `npm run test:engine` desde la raíz con datos y dados controlados de `packages/engine/tests/`. Mantén las pruebas independientes de las aplicaciones y de PostgreSQL. La suite está incluida en `npm test`.
+
+## Combate persistente
+
+- Sigue la [guía de persistencia](docs/combat-persistence.md) y el [contrato REST](docs/api.md#combates-de-entrenamiento). `CombatService` coordina el motor. `ContentModule` resuelve el catálogo versionado y `CombatantFactory` construye participantes independientes.
+- Obtén el propietario con `CurrentUserService` y el actor desde el snapshot. Las consultas GET no tiran dados ni modifican la partida. Los eventos pertenecen solo a la operación confirmada.
+- Centraliza las transacciones en `CombatRepository`. Comprueba versión, estado activo y propiedad en la escritura. Un conflicto exige volver a consultar el combate. Cierra aventura y combate en la misma transacción.
+- Ejecuta `npm run test:db` para comprobar JSONB, reanudación, rollback y carreras reales. Usa datos temporales identificables y limpia solo los creados por la prueba.
 
 ## Convenciones y comprobaciones
 

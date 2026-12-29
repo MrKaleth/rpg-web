@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   advanceCombat,
+  effectiveArmorClass,
   executeAction,
   type CombatContext,
   type CombatState,
@@ -15,6 +16,16 @@ function pass(state: CombatState, context: CombatContext) {
 }
 
 describe('temporary effects', () => {
+  it('exposes the same effective AC for presentation and attack resolution', () => {
+    const { state, context } = start([lyra, goblin()], [20, 1, 12]);
+    const cast = use(state, context, 'protect', 'lyra');
+    const armorClass = effectiveArmorClass(cast.state.combatants['lyra']);
+    expect(armorClass).toBe(17);
+    const { events } = unwrap(advanceCombat(cast.state, context));
+    expect(events.find((event) => event.type === 'ATTACK_ROLLED')).toMatchObject({ armorClass });
+    expect(effectiveArmorClass(state.combatants['lyra'])).toBe(15);
+  });
+
   it('protects the caster for two complete turns, then restores the effective AC', () => {
     const { state, context } = start([lyra, goblin()], [20, 1, 12, 12, 12, 1]);
     const cast = use(state, context, 'protect', 'lyra');
