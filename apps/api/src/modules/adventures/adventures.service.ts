@@ -39,13 +39,16 @@ export class AdventuresService {
 
   catalog(): Promise<AdventureDto[]> {
     return withUser(this.currentUser, async () =>
-      this.content.catalog().map(({ adventureId, name, description, type, encounters }) => ({
-        adventureId,
-        name,
-        description,
-        type,
-        totalEncounters: encounters.length,
-      })),
+      this.content
+        .catalog()
+        .map(({ adventureId, name, description, type, encounters, rewards }) => ({
+          adventureId,
+          name,
+          description,
+          type,
+          rewardPreview: rewards,
+          totalEncounters: encounters.length,
+        })),
     );
   }
   start(adventureId: string): Promise<EncounterResponseDto> {
@@ -66,7 +69,11 @@ export class AdventuresService {
 
   continue(adventureRunId: string, expected: RunDecision): Promise<EncounterResponseDto> {
     return withUser(this.currentUser, async (userId) => {
-      const { adventure, last, runPhase } = await this.owned(userId, adventureRunId, expected);
+      const { adventure, last, runPhase, record } = await this.owned(
+        userId,
+        adventureRunId,
+        expected,
+      );
       if (runPhase !== 'BETWEEN_ENCOUNTERS') conflict();
       const encounterIndex = last.encounterIndex + 1;
       const transition = transitionParty(last.snapshot);
@@ -83,6 +90,7 @@ export class AdventuresService {
       const saved = await this.repository.continue({
         userId,
         adventureRunId,
+        partyId: record.partyId,
         encounterIndex,
         ...expected,
         ...write,

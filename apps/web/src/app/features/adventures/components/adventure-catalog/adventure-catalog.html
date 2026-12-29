@@ -18,6 +18,13 @@
       </p>
       <h2 [id]="'entry-' + $index">{{ adventure.name }}</h2>
       <p class="description">{{ adventure.description }}</p>
+      <div class="preview">
+        @if (adventure.rewardPreview; as preview) {
+          <app-reward-preview [preview]="preview" />
+        } @else {
+          <p class="no-reward">Sin recompensas</p>
+        }
+      </div>
       <button
         type="button"
         [class]="training ? 'secondary' : 'primary'"

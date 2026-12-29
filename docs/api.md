@@ -14,6 +14,8 @@ Devuelve **200 OK** cuando la API ejecuta `getEngineInfo()`. Los campos `status`
 
 La pantalla [Mi grupo](http://localhost:4200/party) consulta el grupo del usuario actual con todos sus personajes activos y en reserva.
 
+Cada respuesta correcta incluye `Cache-Control: no-store`. NestJS lee la party y sus personajes con `RepeatableRead`. El oro y la experiencia son los saldos persistentes actuales.
+
 ### Acceso provisional
 
 Solo con `NODE_ENV=development`, `CurrentUserService` busca en PostgreSQL el usuario indicado por `DEV_USERNAME` en el entorno de la API o en el `.env` raíz. Si falta el valor o solo contiene espacios, usa `dev_player`. La consulta nunca crea usuarios ni grupos.
@@ -88,6 +90,8 @@ El cuerpo de error contiene únicamente el código estable `code`. Angular puede
 ## Aventuras
 
 Consulta la [tabla REST y los ejemplos de intentos](adventure-flow.md#contrato-http). `GET /api/adventures` ofrece el entrenamiento y la guarida. `GET /api/adventure-runs/active` resuelve el intento actual, incluso si acaba de terminar un encuentro intermedio. `GET /api/adventure-runs/:runId` también recupera resultados. Para comenzar se envía `adventureId` por POST a `/api/adventure-runs`. Para continuar o abandonar se envían `expectedLastCombatId` y `expectedCombatVersion` por POST a `/api/adventure-runs/:runId/continue` o `/api/adventure-runs/:runId/abandon`. Un conflicto de revisión o fase devuelve 409 `ADVENTURE_STATE_CONFLICT`.
+
+El catálogo y cada intento incluyen `rewardPreview` (oro del grupo y XP por personaje o `null`). Los intentos incluyen también `grantedRewards` con `gold`, `experienceGrants` y `grantedAt` o `null` si no hubo concesión. Cada entrada contiene `characterId`, `characterName` y `xp`. El cliente recupera el recibo con GET por ID. Un recibo incoherente produce 500 con `REWARD_STATE_INCONSISTENT` o `INVALID_REWARD_RECEIPT`. Consulta los [ejemplos de recompensas](adventure-rewards.md#lecturas-y-contrato-http).
 
 ## Combates de entrenamiento
 

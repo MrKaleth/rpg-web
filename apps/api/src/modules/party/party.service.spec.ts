@@ -5,27 +5,32 @@ import { CurrentUserService } from '../users/current-user.service.js';
 import { PartyService } from './party.service.js';
 
 const findUnique = vi.fn();
+const $transaction = vi.fn((read: (tx: unknown) => unknown) => read({ party: { findUnique } }));
 const getCurrentUserId = vi.fn();
 const party = { id: 'party', name: 'Fellowship', gold: 9 };
 let service: PartyService;
 
 beforeEach(async () => {
+  $transaction.mockClear();
   findUnique.mockReset();
   getCurrentUserId.mockReset().mockResolvedValue('current-user');
   const module = await Test.createTestingModule({
     providers: [
       PartyService,
       { provide: CurrentUserService, useValue: { getCurrentUserId } },
-      { provide: PrismaService, useValue: { client: { party: { findUnique } } } },
+      { provide: PrismaService, useValue: { client: { $transaction } } },
     ],
   }).compile();
   service = module.get(PartyService);
 });
 
-it('selects only the current party and its ordered character fields in one Prisma call', async () => {
+it('selects only the current party and its ordered character fields in a consistent transaction', async () => {
   findUnique.mockResolvedValue({ ...party, characters: [] });
   await expect(service.getParty()).resolves.toEqual({ ...party, characters: [] });
   expect(getCurrentUserId).toHaveBeenCalledOnce();
+  expect($transaction).toHaveBeenCalledExactlyOnceWith(expect.any(Function), {
+    isolationLevel: 'RepeatableRead',
+  });
   expect(findUnique).toHaveBeenCalledExactlyOnceWith({
     where: { userId: 'current-user' },
     select: {

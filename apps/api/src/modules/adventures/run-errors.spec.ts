@@ -22,6 +22,7 @@ function violation(modelName: string, index: string) {
 describe('adventure write errors', () => {
   it.each([
     ['AdventureRun', 'adventure_runs_one_active_per_party'],
+    ['AdventureReward', 'adventure_rewards_pkey'],
     ['Combat', 'combats_one_active_per_adventure'],
     ['Combat', 'combats_adventure_run_id_encounter_index_key'],
   ] as const)('recognizes %s conflicts only for an expected insert into %s', (model, index) => {

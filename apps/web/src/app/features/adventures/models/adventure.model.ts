@@ -4,11 +4,29 @@ export type AdventureType = 'TRAINING' | 'ADVENTURE';
 export type RunPhase = 'IN_COMBAT' | 'BETWEEN_ENCOUNTERS' | 'COMPLETED' | 'FAILED' | 'ABANDONED';
 export type RunOperation = 'RESUME_COMBAT' | 'CONTINUE' | 'ABANDON' | 'VIEW_RESULT';
 
+export interface RewardPreviewDto {
+  gold: number;
+  xpPerCharacter: number;
+}
+
+export interface ExperienceGrantDto {
+  characterId: string;
+  characterName: string;
+  xp: number;
+}
+
+export interface GrantedRewardsDto {
+  gold: number;
+  experienceGrants: ExperienceGrantDto[];
+  grantedAt: string;
+}
+
 export interface AdventureDto {
   adventureId: string;
   name: string;
   description: string;
   type: AdventureType;
+  rewardPreview: RewardPreviewDto | null;
   totalEncounters: number;
 }
 
@@ -20,6 +38,8 @@ export interface AdventureRunResponseDto {
   type: AdventureType;
   status: 'ACTIVE' | 'COMPLETED' | 'FAILED' | 'ABANDONED';
   runPhase: RunPhase;
+  rewardPreview: RewardPreviewDto | null;
+  grantedRewards: GrantedRewardsDto | null;
   totalEncounters: number;
   completedEncounters: number;
   activeCombatId: string | null;

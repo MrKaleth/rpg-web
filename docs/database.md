@@ -4,7 +4,7 @@ PostgreSQL 17.12 guarda el estado de la partida. La API NestJS accede a él medi
 
 ## Modelo relacional
 
-El [esquema Prisma](../apps/api/prisma/schema.prisma) usa modelos en singular y propiedades en camelCase. El diagrama muestra las claves y los campos principales con sus nombres en PostgreSQL. Prisma Migrate registra su historial en `_prisma_migrations`, aparte de las cinco tablas de dominio.
+El [esquema Prisma](../apps/api/prisma/schema.prisma) usa modelos en singular y propiedades en camelCase. El diagrama muestra las claves y los campos principales con sus nombres en PostgreSQL. Prisma Migrate registra su historial en `_prisma_migrations`, aparte de las seis tablas de dominio.
 
 ```mermaid
 erDiagram
@@ -12,6 +12,14 @@ erDiagram
     parties ||--o{ characters : agrupa
     parties ||--o{ adventure_runs : inicia
     adventure_runs ||--o{ combats : contiene
+    adventure_runs ||--o| adventure_rewards : genera
+
+    adventure_rewards {
+        uuid adventure_run_id PK, FK
+        integer gold
+        jsonb experience_grants
+        timestamptz granted_at
+    }
 
     users {
         uuid id PK
@@ -54,8 +62,9 @@ erDiagram
 - **`characters`** guarda la identidad, el nivel, la experiencia, los seis atributos y los HP máximos de cada personaje. `UNIQUE (party_id, party_slot)` evita repetir posiciones activas y `UNIQUE (party_id, companion_id)` impide reclutar dos veces al mismo compañero. PostgreSQL admite varios `NULL` en ambos índices. Así caben varios personajes en reserva y varios sin identificador de compañero.
 - **`adventure_runs`** registra cada intento de un grupo, la versión del contenido y sus fechas. El estado inicial es `ACTIVE`. Los intentos terminados conservan su resultado `COMPLETED`, `FAILED` o `ABANDONED`.
 - **`combats`** conserva los encuentros de cada intento. Pasa de `ACTIVE` a `VICTORY`, `DEFEAT` o `ABANDONED`. La clave única `(adventure_run_id, encounter_index)` permite ordenar los encuentros sin duplicar la posición actual en la aventura.
+- **`adventure_rewards`** guarda el recibo de cada [victoria recompensable](adventure-rewards.md). La PK comparte el UUID del intento mediante FK con `ON DELETE RESTRICT`.
 
-PostgreSQL genera los UUID con `gen_random_uuid()`. Las claves foráneas obligatorias usan `ON DELETE RESTRICT` para proteger el historial. Las fechas son `timestamptz(3)`. La creación y el inicio usan `now()`. Prisma gestiona `updated_at` mediante `@updatedAt`, por lo que las escrituras SQL directas deben aportar ese valor.
+PostgreSQL genera los demás UUID con `gen_random_uuid()`. Las claves foráneas obligatorias usan `ON DELETE RESTRICT` para proteger el historial. Las fechas son `timestamptz(3)`. El cliente de la API abre sus conexiones en UTC para que PrismaPg devuelva el instante almacenado sin el desfase de la zona local. La creación y el inicio usan `now()`. Prisma gestiona `updated_at` mediante `@updatedAt`, por lo que las escrituras SQL directas deben aportar ese valor.
 
 El índice ordinario sobre `adventure_runs.party_id` permite consultar todo el historial del grupo. Las demás claves foráneas ya encabezan índices únicos.
 
@@ -72,6 +81,8 @@ Las [definiciones de entrenamiento](../apps/api/src/modules/content/training.ts)
 | `snapshot.schemaVersion`         | Versión 1 de la estructura JSON validada por el motor.                        |
 
 El [flujo de persistencia](combat-persistence.md) usa las tablas existentes. `CombatRepository` crea juntos la aventura y el combate. Guarda el documento validado con Zod en `AWAITING_ACTION` o `FINISHED`. Cada actualización exige el identificador, la versión esperada, el estado activo y la asociación con la aventura del propietario. Una victoria cierra el entrenamiento como `COMPLETED` y una derrota como `FAILED`. El cierre es atómico. Ninguna decisión modifica la ficha persistente del personaje.
+
+La [migración de recompensas](../apps/api/prisma/migrations/20261229190749_add_adventure_rewards/migration.sql) crea la tabla de recibos sin rellenar datos históricos. Los CHECK manuales `adventure_rewards_gold_check` y `adventure_rewards_experience_grants_check` exigen oro no negativo y un objeto JSONB. Zod comprueba la estructura interna en escritura y lectura.
 
 La [migración de abandono](../apps/api/prisma/migrations/20261229175913_add_abandoned_combat_status/migration.sql) amplía únicamente el enum `combat_status`. El esquema ya admite abandonar un intento y conserva el UUID de cada personaje dentro del JSONB. Al abandonar durante un combate se actualizan su estado, revisión y `updated_at`, manteniendo el documento jugable intacto. Entre encuentros solo se cierra el intento. Consulta la [matriz de estados y bloqueos](adventure-flow.md).
 
@@ -131,7 +142,7 @@ El seed usa los [UUID fijos de desarrollo](../apps/api/prisma/development-data.t
 En una base recién migrada sin partidas, ambas ejecuciones dejan el usuario `dev_player`, un grupo `Dev Party`, tres personajes de nivel 1, cero aventuras y cero combates. Dario es el protagonista (`fighter`, posición 0), seguido de Lyra (`cleric`, 1) y Aldren (`wizard`, 2). El seed conserva las partidas existentes.
 
 - `npm run db:check` consulta la identidad de la conexión, la versión del servidor, los recuentos y la pertenencia de los personajes al grupo. Admite una base migrada pendiente del seed.
-- `npm run test:db` ejecuta las [pruebas de integridad](../apps/api/test/integrity.db-spec.ts) en PostgreSQL. Comprueba el código SQLSTATE y el nombre de la restricción en cada rechazo esperado, verifica la recuperación del JSONB y revierte sus escrituras. Las [pruebas HTTP de combate](../apps/api/test/combat.db-spec.ts) confirman datos temporales para hacerlos visibles desde conexiones independientes, verifican concurrencia y reanudación y retiran únicamente los registros de esos usuarios temporales.
+- `npm run test:db` requiere una base temporal para los escenarios económicos y ejecuta las [pruebas de integridad](../apps/api/test/integrity.db-spec.ts) en PostgreSQL. Comprueba el código SQLSTATE y el nombre de la restricción en cada rechazo esperado, verifica la recuperación del JSONB y revierte sus escrituras. Las [pruebas HTTP de combate](../apps/api/test/combat.db-spec.ts) confirman datos temporales para hacerlos visibles desde conexiones independientes, verifican concurrencia y reanudación y retiran únicamente los registros de esos usuarios temporales.
 - `npm test` funciona sin PostgreSQL. El contrato de `GET /api/health` sigue limitado a la API y el motor.
 
 ## Configuración y diagnóstico

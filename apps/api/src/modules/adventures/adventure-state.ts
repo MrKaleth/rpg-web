@@ -3,6 +3,7 @@ import { Logger } from '@nestjs/common';
 import type { Combatant, CombatSnapshot } from '@rpg/engine';
 import { checkReferences, invalidSnapshot, readSnapshot } from '../combat/combat-state.js';
 import type { AdventureDefinition, ContentService } from '../content/content.service.js';
+import { planReward, readReceipt } from '../rewards/reward.service.js';
 import type { RunRecord } from './adventure-run.repository.js';
 import type { RunPhase } from './dto/adventure-response.dto.js';
 
@@ -73,10 +74,17 @@ export function inspectRun(record: RunRecord, content: ContentService) {
 
   // El primer combate fija la composición, con independencia de la iniciativa y las reservas actuales.
   const initial = roster(combats[0].snapshot);
+  // Solo un intento en curso exige pertenencia actual. Una vez cerrado,
+  // su historial permanece legible aunque cambie la composición del grupo.
   const members = new Set(record.party.characters.map(({ id }) => id));
+  const seen = new Set<string>();
   for (const { source } of initial) {
-    if (!members.delete(source.characterId))
+    if (
+      seen.has(source.characterId) ||
+      (record.status === 'ACTIVE' && !members.has(source.characterId))
+    )
       invalidSnapshot(combats[0].id, 'Unknown or duplicate character');
+    seen.add(source.characterId);
   }
   for (const combat of combats.slice(1)) {
     if (!isDeepStrictEqual(initial, roster(combat.snapshot))) {
@@ -101,5 +109,45 @@ export function inspectRun(record: RunRecord, content: ContentService) {
   } else if (last.status !== expected.status || record.status !== expected.runStatus) {
     invalidSnapshot(last.id, 'Inconsistent run status');
   }
-  return { record, adventure, runPhase, combats, last, players: players(last.snapshot) };
+  const originalPlayers = players(combats[0].snapshot);
+  const expectedReward =
+    runPhase === 'COMPLETED' ? planReward(adventure.rewards, originalPlayers) : null;
+  const grantedRewards = readReceipt(expectedReward, record.reward);
+  return {
+    record,
+    adventure,
+    runPhase,
+    combats,
+    last,
+    originalPlayers,
+    players: players(last.snapshot),
+    grantedRewards,
+  };
+}
+
+// Misma política para una apertura resuelta automáticamente y una decisión del jugador.
+export function encounterResult(
+  adventure: AdventureDefinition,
+  index: number,
+  snapshot: CombatSnapshot,
+) {
+  const { status, runStatus, runPhase } = encounterStatus(
+    snapshot,
+    index,
+    adventure.encounters.length,
+  );
+  const reward =
+    runStatus === 'COMPLETED' ? planReward(adventure.rewards, players(snapshot)) : null;
+  return {
+    runPhase,
+    write: {
+      adventureId: adventure.adventureId,
+      contentVersion: adventure.contentVersion,
+      encounterId: adventure.encounters[index].id,
+      snapshot,
+      status,
+      runStatus,
+      reward,
+    },
+  };
 }

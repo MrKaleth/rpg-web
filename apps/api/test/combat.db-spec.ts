@@ -5,6 +5,7 @@ import type { CombatResponseDto } from '../src/modules/combat/dto/combat-respons
 import {
   attack,
   db,
+  failEncounterInsert,
   failRunClosure,
   firstStrike,
   initiative,
@@ -24,6 +25,17 @@ it('persists a complete HTTP battle across app instances, then allows a fresh ad
   const first = await start([...initiative, ...firstStrike]);
   await first.http.get(`${route}/active`).expect(204, '');
   const created = await first.create();
+  const attempt = '/api/adventure-runs/' + created.adventureRunId;
+  const training = {
+    adventureId: 'training-ground',
+    contentVersion: '1.0.0',
+    rewardPreview: null,
+    grantedRewards: null,
+  };
+  expect((await first.http.get(attempt).expect(200)).body).toMatchObject({
+    ...training,
+    status: 'ACTIVE',
+  });
   const path = `${route}/${created.combatId}`;
   expect(created).toMatchObject({
     version: 0,
@@ -121,6 +133,13 @@ it('persists a complete HTTP battle across app instances, then allows a fresh ad
     adventureRun: { status: 'COMPLETED', finishedAt: expect.any(Date) },
   });
   expect(combatSnapshotSchema.parse(final.snapshot).outcome).toBe('VICTORY');
+  expect((await next.http.get(attempt).expect(200)).body).toMatchObject({
+    ...training,
+    status: 'COMPLETED',
+  });
+  expect(
+    await db.adventureReward.count({ where: { adventureRunId: created.adventureRunId } }),
+  ).toBe(0);
   await next.http.get(`${route}/active`).expect(204, '');
   await next.http.get(path).expect(200, { ...current, events: [] });
   await next.http
@@ -138,6 +157,10 @@ it('persists a complete HTTP battle across app instances, then allows a fresh ad
 });
 
 it('closes both records on an opening defeat at version zero', async () => {
+  const before = await db.party.findUniqueOrThrow({
+    where: { id: partyId },
+    include: { characters: true },
+  });
   const api = await start([1, 20, 19, 20, 6, 6]);
   const created = await api.create();
   expect(created).toMatchObject({ version: 0, status: 'DEFEAT', availableActions: [] });
@@ -147,6 +170,12 @@ it('closes both records on an opening defeat at version zero', async () => {
     adventureRun: { status: 'FAILED', finishedAt: expect.any(Date) },
   });
   await api.http.get(`${route}/active`).expect(204, '');
+  expect(
+    await db.adventureReward.count({ where: { adventureRunId: created.adventureRunId } }),
+  ).toBe(0);
+  expect(
+    await db.party.findUniqueOrThrow({ where: { id: partyId }, include: { characters: true } }),
+  ).toEqual(before);
 });
 
 it('hides another user’s combat even when the submitted version is stale', async () => {
@@ -205,13 +234,10 @@ it('rejects a victory column paired with an active snapshot', async () => {
 });
 
 it('rolls back the new adventure if PostgreSQL rejects the encounter insert', async () => {
-  const api = await start([...initiative]);
-  const create = api.repository.create.bind(api.repository);
-  // El identificador demasiado largo falla en el segundo INSERT, después de crear la aventura.
-  vi.spyOn(api.repository, 'create').mockImplementation((input) =>
-    create({ ...input, encounterId: 'x'.repeat(101) }),
-  );
+  const errors: unknown[] = [];
+  const api = await start([...initiative], failEncounterInsert(0, errors));
   await api.http.post(route).expect(500, { code: 'INTERNAL_SERVER_ERROR' });
+  expect(errors).toHaveLength(1);
   expect(await db.adventureRun.count({ where: { partyId } })).toBe(0);
 });
 

@@ -87,6 +87,34 @@ describe('PartyStore', () => {
     expect(store.party()).toEqual(partyFixture);
   });
 
+  it('invalidates in-flight reads from before a restoration, even if they arrive last', () => {
+    store.loadParty();
+    const old = http.expectOne('/api/party');
+    store.refresh();
+    store.loadParty();
+    store.retry();
+    expect(old.cancelled).toBe(true);
+    const next = Object.freeze({ ...partyFixture, gold: 113 });
+    http.expectOne('/api/party').flush(next);
+    expect(() => old.flush(partyFixture)).toThrow(/cancel/);
+    expect(store.party()).toEqual(next);
+    expect(store.error()).toBeNull();
+    expect(store.loading()).toBe(false);
+  });
+
+  it('removes all previous balances during a refresh and on an empty response', () => {
+    store.loadParty();
+    http.expectOne('/api/party').flush(partyFixture);
+    store.refresh();
+    expect(store.loading()).toBe(true);
+    expect(store.party()).toBeNull();
+    expect(store.activeCharacters()).toEqual([]);
+    http.expectOne('/api/party').flush(null, { status: 204, statusText: 'No Content' });
+    expect(store.loading()).toBe(false);
+    expect(store.error()).toBe('UNAVAILABLE');
+    expect(store.party()).toBeNull();
+  });
+
   it('cancels the pending request when the store is destroyed', () => {
     const injector = createEnvironmentInjector([PartyStore], TestBed.inject(EnvironmentInjector));
     injector.get(PartyStore).loadParty();

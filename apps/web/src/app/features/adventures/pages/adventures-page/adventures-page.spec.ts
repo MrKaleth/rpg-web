@@ -190,6 +190,58 @@ describe('AdventuresPage', () => {
     expect(find('a.primary').getAttribute('href')).toBe('/adventures');
   });
 
+  it('only reads the receipt on direct entry and when returning to the same result', async () => {
+    await render();
+    const result = runFixture('COMPLETED');
+    show(result);
+    expect(find('h1').textContent.trim()).toBe(result.name);
+    expect(find('.receipt .gold').textContent).toContain('+25 de oro para el grupo');
+    expect(find('nav a').getAttribute('href')).toBe('/party');
+    expect(page.querySelectorAll('.receipt .grant')).toHaveLength(3);
+
+    const historical = 'cbdb7fa2-a7f3-4f4e-99a2-ae948b4ae250';
+    await harness.navigateByUrl('/adventures?run=' + historical, AdventuresPage);
+    expect(page.querySelector('.receipt')).toBeNull();
+    http.expectOne({ method: 'GET', url: runs + '/' + historical }).flush({
+      ...result,
+      id: historical,
+      contentVersion: '1.0.0',
+      rewardPreview: null,
+      grantedRewards: null,
+    });
+    harness.detectChanges();
+    expect(page.querySelector('.receipt')).toBeNull();
+    expect(page.textContent).toContain('Aventura completada');
+
+    await harness.navigateByUrl(path, AdventuresPage);
+    show(result);
+    expect(page.querySelectorAll('.receipt')).toHaveLength(1);
+    expect(page.querySelectorAll('.receipt .grant')).toHaveLength(3);
+    expect(find('.receipt .gold').textContent).toContain('+25 de oro para el grupo');
+    http.expectNone((request) => request.method !== 'GET');
+  });
+
+  it.each(['INVALID_REWARD_RECEIPT', 'REWARD_STATE_INCONSISTENT'])(
+    'recovers %s by reading the same attempt, without inventing a reward',
+    async (code) => {
+      await render();
+      http
+        .expectOne({ method: 'GET', url: current })
+        .flush({ code }, { status: 500, statusText: 'Internal Server Error' });
+      harness.detectChanges();
+      expect(find('[role=alert]').textContent).toContain('recompensas');
+      expect(page.querySelector('.receipt,app-reward-preview,app-adventure-result')).toBeNull();
+      expect(page.textContent).not.toMatch(/oro|XP/);
+      find('.failure button').click();
+      harness.detectChanges();
+      expect(page.querySelector('.receipt')).toBeNull();
+      show(runFixture('COMPLETED'));
+      expect(page.querySelector('[role=alert]')).toBeNull();
+      expect(find('.receipt h3').textContent).toBe('Recompensas obtenidas');
+      http.expectNone((request) => request.method !== 'GET');
+    },
+  );
+
   it('offers navigation for an invalid link and a safe retry for a failed read', async () => {
     await render('/adventures?run=no-id');
     expect(find('[role=alert]').textContent).toContain('no es válido');

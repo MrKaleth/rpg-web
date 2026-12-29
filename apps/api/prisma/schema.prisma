@@ -88,9 +88,20 @@ model AdventureRun {
   finishedAt     DateTime?          @map("finished_at") @db.Timestamptz(3)
   party          Party              @relation(fields: [partyId], references: [id], onDelete: Restrict)
   combats        Combat[]
+  reward         AdventureReward?
 
   @@index([partyId])
   @@map("adventure_runs")
+}
+
+model AdventureReward {
+  adventureRunId   String       @id @map("adventure_run_id") @db.Uuid
+  gold             Int
+  experienceGrants Json         @map("experience_grants") @db.JsonB
+  grantedAt        DateTime     @default(now()) @map("granted_at") @db.Timestamptz(3)
+  adventureRun     AdventureRun @relation(fields: [adventureRunId], references: [id], onDelete: Restrict)
+
+  @@map("adventure_rewards")
 }
 
 model Combat {

@@ -6,10 +6,16 @@ import type {
   Prisma,
   PrismaClient,
 } from '../../generated/prisma/client.js';
+import type { ContentService } from '../content/content.service.js';
+import type { RewardPlan } from '../rewards/reward-plan.js';
+import { grantReward } from '../rewards/reward.repository.js';
+import { checkPlan, inconsistentReward, planReward } from '../rewards/reward.service.js';
+import { encounterResult, inspectRun } from './adventure-state.js';
 import { rethrowTransactionError } from './run-errors.js';
 
 export const runSelect = {
   id: true,
+  partyId: true,
   adventureId: true,
   contentVersion: true,
   status: true,
@@ -29,9 +35,26 @@ export const runSelect = {
   },
 } satisfies Prisma.AdventureRunSelect;
 
-export type RunRecord = Prisma.AdventureRunGetPayload<{ select: typeof runSelect }>;
+type RunHistory = Prisma.AdventureRunGetPayload<{ select: typeof runSelect }>;
+
+// PrismaPg puede enviar relaciones hermanas en paralelo a una misma conexión.
+// Consultamos el recibo en serie y bajo la misma transacción del intento propio.
+export async function withReceipt(tx: Prisma.TransactionClient, history: RunHistory) {
+  const reward = await tx.adventureReward.findUnique({
+    where: { adventureRunId: history.id },
+    select: { gold: true, experienceGrants: true, grantedAt: true },
+  });
+  return { ...history, reward };
+}
+
+export type RunRecord = Awaited<ReturnType<typeof withReceipt>>;
 
 export interface CombatWrite {
+  partyId: string;
+  adventureId: string;
+  contentVersion: string;
+  encounterId: string;
+  reward: RewardPlan | null;
   userId: string;
   snapshot: CombatSnapshot;
   status: Exclude<CombatStatus, 'ABANDONED'>;
@@ -67,7 +90,7 @@ export function readRun(
           const party = await tx.party.findUnique({ where: { userId }, select: { id: true } });
           if (!party) throw new NotFoundException({ code: 'PARTY_NOT_FOUND' });
         }
-        return run;
+        return run ? withReceipt(tx, run) : null;
       },
       { isolationLevel: 'RepeatableRead' },
     )
@@ -83,8 +106,9 @@ export function writeRun<T>(
     .catch(rethrowTransactionError);
 }
 
-export function savedRun(tx: Prisma.TransactionClient, run: OwnedRun): Promise<RunRecord> {
-  return tx.adventureRun.findUniqueOrThrow({ where: owner(run), select: runSelect });
+export async function savedRun(tx: Prisma.TransactionClient, run: OwnedRun): Promise<RunRecord> {
+  const history = await tx.adventureRun.findUniqueOrThrow({ where: owner(run), select: runSelect });
+  return withReceipt(tx, history);
 }
 
 interface ExpectedCombat {
@@ -94,13 +118,24 @@ interface ExpectedCombat {
   status: 'ACTIVE' | 'VICTORY';
 }
 
+export async function lockParty(
+  tx: Prisma.TransactionClient,
+  { partyId, userId }: Pick<CombatWrite, 'partyId' | 'userId'>,
+) {
+  const locked = await tx.$queryRaw<{ id: string }[]>`
+    SELECT id FROM parties WHERE id = ${partyId}::uuid AND user_id = ${userId}::uuid
+    FOR UPDATE
+  `;
+  if (!locked.length) throw new NotFoundException({ code: 'PARTY_NOT_FOUND' });
+}
+
 export async function lockRun(
   tx: Prisma.TransactionClient,
   run: OwnedRun,
   expected: ExpectedCombat,
   code: WriteConflict,
 ) {
-  // Siempre se bloquea primero el intento, incluso si solo cambiará el combate.
+  // El join comprueba la propiedad sin bloquear el grupo en los turnos ordinarios.
   const locked = await tx.$queryRaw<{ id: string }[]>`
     SELECT r.id FROM adventure_runs r
     JOIN parties p ON p.id = r.party_id
@@ -116,6 +151,9 @@ export async function lockRun(
     where: owner(run),
     select: {
       status: true,
+      partyId: true,
+      adventureId: true,
+      contentVersion: true,
       startedAt: true,
       finishedAt: true,
       combats: {
@@ -126,6 +164,13 @@ export async function lockRun(
   });
   if (!current) throw new NotFoundException({ code: missing });
   if (current.status !== 'ACTIVE') throw new ConflictException({ code });
+  if (
+    await tx.adventureReward.findUnique({
+      where: { adventureRunId: run.adventureRunId },
+      select: { adventureRunId: true },
+    })
+  )
+    inconsistentReward('Active run already has a receipt');
   const last = current.combats.at(-1);
   if (
     !last ||
@@ -145,6 +190,46 @@ export async function lockRun(
     last.encounterIndex !== expected.encounterIndex
   ) {
     throw new ConflictException({ code });
+  }
+  return current;
+}
+
+type EncounterWrite = OwnedRun & CombatWrite & { encounterIndex: number };
+
+function verifyResult(content: ContentService, input: CombatWrite, index: number) {
+  const definition = content.adventure(input.adventureId, input.contentVersion);
+  const { write } = encounterResult(definition, index, input.snapshot);
+  if (
+    write.encounterId !== input.encounterId ||
+    write.status !== input.status ||
+    write.runStatus !== input.runStatus
+  ) {
+    inconsistentReward('Encounter result does not match the pinned definition');
+  }
+  checkPlan(write.reward, input.reward);
+}
+
+export async function lockEncounter(
+  tx: Prisma.TransactionClient,
+  input: EncounterWrite,
+  expected: ExpectedCombat,
+  code: WriteConflict,
+  content: ContentService,
+) {
+  if (input.reward) await lockParty(tx, input);
+  const current = await lockRun(tx, input, expected, code);
+  if (
+    current.partyId !== input.partyId ||
+    current.adventureId !== input.adventureId ||
+    current.contentVersion !== input.contentVersion
+  ) {
+    throw new ConflictException({ code });
+  }
+  verifyResult(content, input, input.encounterIndex);
+  if (input.reward) {
+    // Hay que leer el primer snapshot antes de sobrescribirlo en aventuras de un solo encuentro.
+    const { adventure, originalPlayers } = inspectRun(await savedRun(tx, input), content);
+    checkPlan(planReward(adventure.rewards, originalPlayers), input.reward);
   }
   return current.startedAt;
 }
@@ -190,16 +275,36 @@ export async function finishRun(
   if (result.count !== 1) throw new ConflictException({ code });
 }
 
+export async function finishEncounter(
+  tx: Prisma.TransactionClient,
+  run: EncounterWrite,
+  startedAt: Date,
+  code: WriteConflict,
+  content: ContentService,
+) {
+  await finishRun(tx, run, run.runStatus, startedAt, code);
+  if (!run.reward) return;
+  await grantReward(tx, run, run.reward);
+  // Comprueba la respuesta con el historial y el recibo realmente insertados antes del commit.
+  const saved = await savedRun(tx, run);
+  inspectRun(saved, content);
+  return saved;
+}
+
 export async function insertEncounter(
   tx: Prisma.TransactionClient,
-  run: OwnedRun & CombatWrite & { encounterIndex: number; encounterId: string },
+  run: EncounterWrite,
   startedAt: Date,
+  content: ContentService,
 ): Promise<RunRecord> {
   const { adventureRunId, encounterIndex, encounterId, status, snapshot } = run;
+  if (encounterIndex === 0) verifyResult(content, run, 0);
   await tx.combat.create({
     data: { adventureRunId, encounterIndex, encounterId, status, snapshot, version: 0 },
     select: { id: true },
   });
-  await finishRun(tx, run, run.runStatus, startedAt, 'ADVENTURE_STATE_CONFLICT');
-  return savedRun(tx, run);
+  return (
+    (await finishEncounter(tx, run, startedAt, 'ADVENTURE_STATE_CONFLICT', content)) ??
+    savedRun(tx, run)
+  );
 }

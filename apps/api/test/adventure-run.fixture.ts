@@ -6,7 +6,8 @@ import { CombatantFactory } from '../src/modules/combat/combatant.factory.js';
 import { ContentService } from '../src/modules/content/content.service.js';
 
 const content = new ContentService();
-const adventure = content.adventure('goblin-hideout');
+// Los intentos de 7A conservan sus condiciones históricas, también al reconstruir una victoria.
+const adventure = content.adventure('goblin-hideout', '1.0.0');
 const factory = new CombatantFactory();
 
 // Datos sintéticos con los perfiles reales. Cada prueba recibe copias independientes.
@@ -56,6 +57,8 @@ export function runFixture(status: RunRecord['status'], ...history: CombatStatus
     status,
     startedAt: new Date(1000),
     finishedAt: status === 'ACTIVE' ? null : new Date(2000),
+    reward: null,
+    partyId: 'group',
     party: { characters: devCharacters.map(({ id }) => ({ id })) },
     combats: history.map(encounterFixture),
   } satisfies RunRecord;

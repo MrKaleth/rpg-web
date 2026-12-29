@@ -36,6 +36,8 @@ async function setup(...rolls: number[]) {
       contentVersion: input.contentVersion,
       status: input.runStatus,
       finishedAt: input.runStatus === 'ACTIVE' ? null : new Date(0),
+      reward: null,
+      partyId: input.partyId,
       party: { characters: devCharacters.map(({ id }) => ({ id })) },
       combats: [
         {
@@ -192,6 +194,7 @@ it('uses the active caster, spends one slot and saves victory together with comp
       combatId: 'combat',
       adventureRunId: 'run',
       runStatus: 'COMPLETED',
+      reward: null,
       status: 'VICTORY',
       snapshot: expect.objectContaining({ phase: 'FINISHED' }),
     }),

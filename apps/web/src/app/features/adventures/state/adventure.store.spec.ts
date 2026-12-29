@@ -251,6 +251,7 @@ describe('AdventureStore', () => {
       http.expectNone(active);
       http.expectOne(current).flush(runFixture('COMPLETED'));
       expect(store.run()?.runPhase).toBe('COMPLETED');
+      expect(store.run()?.grantedRewards).toEqual(runFixture('COMPLETED').grantedRewards);
       expect(store.abandonPending()).toBe(false);
       expect(store.notice()).toContain('actualizado');
       expectBlocked();
@@ -268,6 +269,62 @@ describe('AdventureStore', () => {
     expect(store.canAbandon()).toBe(true);
     store.requestAbandon();
     expect(store.error()).toBeNull();
+  });
+
+  it.each(['INVALID_REWARD_RECEIPT', 'REWARD_STATE_INCONSISTENT', 'malformed success'])(
+    'recovers the exact receipt by GET after %s without substituting a preview',
+    (code) => {
+      store.enter(RUN_ID);
+      const read = http.expectOne({ method: 'GET', url: current });
+      if (code === 'malformed success')
+        read.flush({ ...runFixture('COMPLETED'), grantedRewards: {} });
+      else reject(read, 500, code);
+      expect(store.phase()).toBe('error');
+      expect(store.error()).toContain('recompensas');
+      expect(store.error()).not.toContain('Internal details');
+      expect(store.run()).toBeNull();
+      expect(store.canRetry()).toBe(true);
+      store.retry();
+      store.retry();
+      expectBlocked();
+      const completed = runFixture('COMPLETED');
+      http.expectOne({ method: 'GET', url: current }).flush(completed);
+      expect(store.run()).toEqual(completed);
+      expect(store.error()).toBeNull();
+      expect(store.canRetry()).toBe(false);
+      expectBlocked();
+      expect(router.navigate).not.toHaveBeenCalled();
+    },
+  );
+
+  it('recovers the confirmed outcome by ID after a lost response and never repeats the decision', () => {
+    open(runFixture('BETWEEN_ENCOUNTERS'));
+    store.continue();
+    http
+      .expectOne({ method: 'POST', url: current + '/continue' })
+      .error(new ProgressEvent('error'));
+    expectBlocked();
+    const result = runFixture('COMPLETED');
+    http.expectOne({ method: 'GET', url: current }).flush(result);
+    expect(store.run()).toEqual(result);
+    expect(store.notice()).toContain('consultado');
+    expectBlocked();
+    expect(router.navigate).not.toHaveBeenCalled();
+  });
+
+  it('resynchronizes an invalid continuation receipt without opening or creating a combat again', () => {
+    open(runFixture('BETWEEN_ENCOUNTERS'));
+    store.continue();
+    const response = encounterFixture(1);
+    http.expectOne({ method: 'POST', url: current + '/continue' }).flush({
+      ...response,
+      run: { ...response.run, grantedRewards: { gold: 2 } },
+    });
+    expect(store.phase()).toBe('syncing');
+    expectBlocked();
+    http.expectOne({ method: 'GET', url: current }).flush(response.run);
+    expect(store.run()).toEqual(response.run);
+    expect(router.navigate).not.toHaveBeenCalled();
   });
 
   it('keeps the catalog when a party is not prepared', () => {

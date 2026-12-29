@@ -29,11 +29,17 @@ export interface CombatContent extends AdventureContent {
   encounter: EncounterDefinition;
 }
 
+export type RewardDefinition = Readonly<{
+  gold: number;
+  xpPerCharacter: number;
+}>;
+
 export interface AdventureDefinition extends AdventureContent {
   name: string;
   description: string;
   type: 'TRAINING' | 'ADVENTURE';
   encounters: readonly EncounterDefinition[];
+  rewards: RewardDefinition | null;
 }
 
 const patrol: EncounterDefinition = {
@@ -46,6 +52,7 @@ export const trainingGround: AdventureDefinition = {
   adventureId: 'training-ground',
   contentVersion: '1.0.0',
   type: 'TRAINING',
+  rewards: null,
   name: 'Campo de entrenamiento',
   description: 'Practica las habilidades de tu grupo en un combate contra dos goblins.',
   encounters: [patrol],
@@ -91,10 +98,11 @@ export const trainingGround: AdventureDefinition = {
   },
 };
 
-export const goblinHideout: AdventureDefinition = {
+export const goblinHideoutV1_0_0: AdventureDefinition = {
   adventureId: 'goblin-hideout',
   contentVersion: '1.0.0',
   type: 'ADVENTURE',
+  rewards: null,
   name: 'La guarida de los goblins',
   description:
     'Supera la patrulla y derrota al jefe de la guarida. Conserva fuerzas para el segundo combate.',
@@ -118,4 +126,10 @@ export const goblinHideout: AdventureDefinition = {
       attributes: { ...trainingGround.enemies['goblin'].attributes, strength: 14 },
     },
   },
+};
+
+export const goblinHideout: AdventureDefinition = {
+  ...goblinHideoutV1_0_0,
+  contentVersion: '1.1.0',
+  rewards: { gold: 25, xpPerCharacter: 100 },
 };

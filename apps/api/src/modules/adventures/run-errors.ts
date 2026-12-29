@@ -1,8 +1,10 @@
 import { ServiceUnavailableException } from '@nestjs/common';
 import { z } from 'zod';
 import { Prisma } from '../../generated/prisma/client.js';
+import { inconsistentReward } from '../rewards/reward.service.js';
 
-const constraints: Record<'AdventureRun' | 'Combat', readonly string[]> = {
+const constraints: Record<'AdventureRun' | 'Combat' | 'AdventureReward', readonly string[]> = {
+  AdventureReward: ['adventure_rewards_pkey'],
   AdventureRun: ['adventure_runs_one_active_per_party'],
   Combat: ['combats_one_active_per_adventure', 'combats_adventure_run_id_encounter_index_key'],
 };
@@ -42,6 +44,8 @@ const prismaAborted = z.union([aborted, z.object({ driverAdapterError: adapterAb
 
 // Un bloqueo mutuo o una serialización fallida invalidan la transacción completa.
 export function rethrowTransactionError(error: unknown): never {
+  if (isRunConflict(error, 'AdventureReward'))
+    inconsistentReward('Unexpected duplicate reward receipt');
   const temporary =
     error instanceof Prisma.PrismaClientKnownRequestError
       ? error.code === 'P2034' || prismaAborted.safeParse(error.meta).success

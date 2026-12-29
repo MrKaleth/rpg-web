@@ -5,7 +5,83 @@ import { CombatantFactory } from '../combat/combatant.factory.js';
 import { ContentService, definition, validateCatalog, validateContent } from './content.service.js';
 
 const content = new ContentService();
-const hideout = content.adventure('goblin-hideout', '1.0.0');
+const hideout = content.adventure('goblin-hideout');
+const original = content.adventure('goblin-hideout', '1.0.0');
+const trainingGround = content.adventure('training-ground');
+const invalidCatalog = expect.objectContaining({
+  status: 500,
+  response: { code: 'INVALID_CONTENT' },
+});
+
+it('lists each current adventure exactly once and only rewards new hideout runs', () => {
+  expect(content.catalog()).toEqual([trainingGround, hideout]);
+  expect(trainingGround).toMatchObject({ contentVersion: '1.0.0', rewards: null });
+  expect(content.adventure('training-ground', '1.0.0')).toBe(trainingGround);
+  expect(hideout).toMatchObject({
+    contentVersion: '1.1.0',
+    rewards: { gold: 25, xpPerCharacter: 100 },
+  });
+  expect(content.adventure('goblin-hideout', '1.1.0')).toBe(hideout);
+  expect(content.catalog()).not.toContain(original);
+});
+
+it('preserves the historical hideout without changing the combat content of either version', () => {
+  expect(original).toEqual({ ...hideout, contentVersion: '1.0.0', rewards: null });
+  expect(content.encounter(original, 1)).toEqual(
+    content.resolve('goblin-hideout', '1.0.0', 'goblin-chief'),
+  );
+  expect(Object.isFrozen(original)).toBe(true);
+  expect(Object.isFrozen(original.encounters[1].enemyIds)).toBe(true);
+  expect(Object.isFrozen(hideout)).toBe(true);
+  expect(Object.isFrozen(hideout.rewards)).toBe(true);
+  expect(Object.isFrozen(trainingGround)).toBe(true);
+});
+
+it('requires a current definition per adventure and one definition per ID and version', () => {
+  expect(() => validateCatalog([hideout, trainingGround], [original])).not.toThrow();
+  expect(() => validateCatalog([trainingGround, hideout, original])).toThrow(invalidCatalog);
+  expect(() => validateCatalog([trainingGround], [original])).toThrow(invalidCatalog);
+  expect(() => validateCatalog([hideout], [{ ...hideout, rewards: null }])).toThrow(invalidCatalog);
+  expect(() => validateCatalog([hideout], [original, original])).toThrow(invalidCatalog);
+  expect(() => validateCatalog([hideout], [{ ...original, contentVersion: '01.0.0' }])).toThrow(
+    invalidCatalog,
+  );
+  expect(() => validateCatalog([hideout], [{ ...original, enemies: {} }])).toThrow(
+    expect.objectContaining({ status: 500, response: { code: 'CONTENT_NOT_FOUND' } }),
+  );
+});
+
+it.each([
+  { gold: 0, xpPerCharacter: 0 },
+  { gold: -1, xpPerCharacter: 1 },
+  { gold: 1, xpPerCharacter: -1 },
+  { gold: 1.5, xpPerCharacter: 1 },
+  { gold: 1, xpPerCharacter: 0.5 },
+  { gold: 2147483648, xpPerCharacter: 1 },
+  { gold: 1, xpPerCharacter: 2147483648 },
+  { gold: NaN, xpPerCharacter: 1 },
+  { gold: 1, xpPerCharacter: Infinity },
+  { gold: 1, xpPerCharacter: 1, extra: true },
+])('rejects invalid current and historical rewards %o', (rewards) => {
+  expect(() => validateCatalog([{ ...hideout, rewards }])).toThrow(invalidCatalog);
+  expect(() => validateCatalog([hideout], [{ ...original, rewards }])).toThrow(invalidCatalog);
+});
+
+it('requires explicit null for absent rewards and rejects rewards for training', () => {
+  const missing = { ...original };
+  Reflect.deleteProperty(missing, 'rewards');
+  expect(() => validateCatalog([missing])).toThrow(invalidCatalog);
+  expect(() => validateCatalog([{ ...trainingGround, rewards: hideout.rewards }])).toThrow(
+    invalidCatalog,
+  );
+});
+
+it.each([
+  { gold: 2147483647, xpPerCharacter: 0 },
+  { gold: 0, xpPerCharacter: 2147483647 },
+])('accepts a single positive amount up to the PostgreSQL integer limit %o', (rewards) => {
+  expect(() => validateCatalog([{ ...hideout, rewards }])).not.toThrow();
+});
 
 it('shares the patrol across immutable adventures without changing the historical training roster', () => {
   const [training, adventure] = content.catalog();
@@ -16,7 +92,7 @@ it('shares the patrol across immutable adventures without changing the historica
   expect(adventure.encounters[0]).toBe(training.encounters[0]);
   expect(adventure.encounters.map((entry) => entry.id)).toEqual(['goblin-patrol', 'goblin-chief']);
   expect(content.encounter(adventure, 1)).toEqual(
-    content.resolve('goblin-hideout', '1.0.0', 'goblin-chief'),
+    content.resolve('goblin-hideout', '1.1.0', 'goblin-chief'),
   );
   expect(Object.isFrozen(content.catalog())).toBe(true);
   expect(Object.isFrozen(adventure.encounters)).toBe(true);
@@ -34,6 +110,9 @@ it('distinguishes an unknown selection from missing saved content and never subs
     expect.objectContaining({ status: 404, response: { code: 'ADVENTURE_NOT_FOUND' } }),
   );
   expect(() => content.adventure('goblin-hideout', '0.9.9')).toThrow(
+    expect.objectContaining({ status: 500, response: { code: 'CONTENT_VERSION_NOT_FOUND' } }),
+  );
+  expect(() => content.adventure('training-ground', '1.1.0')).toThrow(
     expect.objectContaining({ status: 500, response: { code: 'CONTENT_VERSION_NOT_FOUND' } }),
   );
   const missing = expect.objectContaining({ status: 500, response: { code: 'CONTENT_NOT_FOUND' } });

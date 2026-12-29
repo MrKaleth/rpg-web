@@ -19,7 +19,7 @@ beforeEach(async () => {
   findParty.mockReset();
   const client = {
     user: { findUnique: findUser },
-    party: { findUnique: findParty },
+    $transaction: (read: (tx: unknown) => unknown) => read({ party: { findUnique: findParty } }),
   };
   const fixture = await Test.createTestingModule({ imports: [PartyModule] })
     .overrideProvider(PrismaService)
@@ -43,6 +43,7 @@ it('GET /api/party ignores client identifiers and only serves the configured use
     .get('/api/party')
     .query({ userId: 'other', username: 'other', partyId: 'other' })
     .set('X-User-Id', 'other')
+    .expect('Cache-Control', 'no-store')
     .expect(200, party);
   await http.get('/api/party/other').expect(404);
   expect(findUser).toHaveBeenCalledExactlyOnceWith(

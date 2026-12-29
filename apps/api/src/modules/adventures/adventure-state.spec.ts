@@ -2,6 +2,8 @@ import { Logger } from '@nestjs/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { devCharacters } from '../../../prisma/development-data.js';
 import { encounterFixture, runFixture } from '../../../test/adventure-run.fixture.js';
+import * as combatState from '../combat/combat-state.js';
+import { openEncounter, openedEncounter } from '../combat/encounter.js';
 import { resolveTurn } from '../combat/combat-state.js';
 import { ContentService } from '../content/content.service.js';
 import { encounterStatus, inspectRun } from './adventure-state.js';
@@ -202,6 +204,8 @@ describe('AdventureMapper', () => {
       name: adventure.name,
       type: 'ADVENTURE',
       contentVersion: '1.0.0',
+      rewardPreview: null,
+      grantedRewards: null,
       status: 'ACTIVE',
       runPhase: 'BETWEEN_ENCOUNTERS',
       totalEncounters: 2,
@@ -303,5 +307,83 @@ describe('resolveTurn', () => {
       failure(expected, status),
     );
     expect(context.dice.roll).not.toHaveBeenCalled();
+  });
+});
+
+describe('an automatic final victory during encounter opening', () => {
+  it.each([0, 1])(
+    'prepares the reward at index %i and presents only a persisted receipt',
+    (index) => {
+      const definition = { ...adventure, encounters: adventure.encounters.slice(0, index + 1) };
+      const pinned = new ContentService();
+      vi.spyOn(pinned, 'adventure').mockReturnValue(definition);
+      const dice = { roll: vi.fn() };
+      const history =
+        index === 0
+          ? runFixture('COMPLETED', 'VICTORY')
+          : runFixture('COMPLETED', 'VICTORY', 'VICTORY');
+      const snapshot = history.combats[index].snapshot;
+      snapshot.combatants['p2'].currentHp = 0;
+      vi.spyOn(combatState, 'resolveTurn').mockReturnValue({
+        snapshot,
+        events: [{ type: 'COMBAT_ENDED', outcome: 'VICTORY' }],
+      });
+      const { write, events } = openEncounter(
+        definition,
+        index,
+        [],
+        dice,
+        index ? 'combat-0' : undefined,
+      );
+      const entries = devCharacters.map(({ id, name }) => ({
+        characterId: id,
+        characterName: name,
+        xp: 100,
+      }));
+      expect(write).toMatchObject({
+        status: 'VICTORY',
+        runStatus: 'COMPLETED',
+        reward: { gold: 25, experienceGrants: { schemaVersion: 1, entries } },
+      });
+      const missing = { ...history, contentVersion: definition.contentVersion };
+      expect(() => openedEncounter(missing, pinned, dice, events)).toThrow(
+        failure('REWARD_STATE_INCONSISTENT'),
+      );
+      const grantedAt = new Date(5000);
+      const saved = {
+        ...missing,
+        reward: { gold: 25, experienceGrants: { schemaVersion: 1, entries }, grantedAt },
+      };
+      const { run, combat } = openedEncounter(saved, pinned, dice, events);
+      expect(run.grantedRewards).toEqual({
+        gold: 25,
+        experienceGrants: entries,
+        grantedAt: grantedAt.toISOString(),
+      });
+      expect(combat.events).toEqual(events);
+      expect(combat).not.toHaveProperty('grantedRewards');
+      expect(combat).not.toHaveProperty('definition');
+    },
+  );
+  it('uses the historical snapshot after former participants leave the group', () => {
+    const history = runFixture('COMPLETED', 'VICTORY', 'VICTORY');
+    const entries = devCharacters.map(({ id, name }) => ({
+      characterId: id,
+      characterName: name,
+      xp: 100,
+    }));
+    const saved = {
+      ...history,
+      party: { characters: [] },
+      contentVersion: adventure.contentVersion,
+      reward: {
+        gold: 25,
+        experienceGrants: { schemaVersion: 1, entries },
+        grantedAt: new Date(10000),
+      },
+    };
+    expect(inspectRun(saved, content).grantedRewards?.experienceGrants).toEqual(entries);
+    entries[1].characterName = 'Changed';
+    expect(() => inspectRun(saved, content)).toThrow(failure('REWARD_STATE_INCONSISTENT'));
   });
 });

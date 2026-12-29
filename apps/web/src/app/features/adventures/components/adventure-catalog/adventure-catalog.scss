@@ -59,14 +59,25 @@ h2 {
   text-wrap: balance;
 }
 .description {
-  margin: 0.8rem auto 1.6rem;
+  margin: 0.8rem auto 1rem;
   width: min(87%, 23rem);
   color: #c6d1e3;
   text-wrap: pretty;
 }
+.preview {
+  width: min(90%, 21rem);
+  flex: 1;
+  display: grid;
+  align-items: center;
+  padding: 0.8rem 0 1.15rem;
+  border-top: 1px solid var(--line);
+}
+.no-reward {
+  font-size: 0.95rem;
+  color: var(--muted);
+}
 button {
   width: min(88%, 16.5rem);
-  margin-top: auto;
   min-height: 3rem;
 }
 @media (max-width: 46rem) {
@@ -77,7 +88,6 @@ button {
   }
   .description {
     font-size: 0.94rem;
-    margin-bottom: 1.15rem;
   }
   .scene {
     height: 8.75rem;

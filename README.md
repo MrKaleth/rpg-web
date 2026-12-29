@@ -2,7 +2,7 @@
 
 RPG web de gestión de grupo y combate PvE por turnos inspirado en el SRD 5.2.1 de D&D 2024. El proyecto sirve para aprender arquitectura full-stack con Angular y NestJS y construir un juego de portfolio ampliable. El primer objetivo jugable será completar una aventura corta con un grupo de personajes.
 
-**Hito 7A · Aventuras por encuentros.** Abre [Mi grupo](http://localhost:4200/party) y entra en [Aventuras](http://localhost:4200/adventures). Elige un entrenamiento o **La guarida de los goblins**. NestJS coordina el [motor](docs/combat-engine.md) y guarda cada decisión en PostgreSQL. La [guía de aventuras](docs/adventure-flow.md) explica el recorrido, los estados y las pruebas.
+**Hito 7B · Recompensas persistentes.** Abre [Mi grupo](http://localhost:4200/party) y entra en [Aventuras](http://localhost:4200/adventures). Elige un entrenamiento o **La guarida de los goblins**. NestJS coordina el [motor](docs/combat-engine.md) y guarda cada decisión en PostgreSQL. La [guía de aventuras](docs/adventure-flow.md) explica el recorrido, los estados y las pruebas.
 
 La pantalla [Mi grupo](http://localhost:4200/party) muestra el oro, los personajes activos y las reservas. La consulta del grupo sigue siendo de solo lectura. El acceso es provisional y exclusivo de desarrollo. Todos los clientes comparten la identidad configurada en el servidor.
 
@@ -129,6 +129,8 @@ Angular carga `apps/web/src/app/features/party/` al entrar en `/party`. `PartyAp
 
 Tras superar la patrulla en la guarida puedes volver al grupo, cerrar el navegador y retomar el intento desde **Aventuras**. Revisa los HP y los espacios de conjuro antes de continuar hacia el jefe. Cada personaje caído volverá con 1 HP. Los daños posteriores de la apertura del segundo combate ya aparecen en su estado confirmado.
 
+Al superar los dos encuentros de una guarida nueva obtienes **25 de oro para el grupo y 100 XP por participante**, incluidos los caídos. El [recibo](docs/adventure-rewards.md) se guarda junto al resultado. Vuelve a **Mi grupo** para consultar los saldos acumulados. El entrenamiento y los intentos de la guarida iniciados en 7A siguen sin recompensa.
+
 Puedes abandonar cualquier intento activo tras confirmarlo. El resultado se conserva en `/adventures?run=…`. El siguiente intento vuelve a empezar con el grupo recuperado. También se puede [jugar el entrenamiento desde PowerShell](docs/api.md#jugar-desde-powershell).
 
 ### Combate de entrenamiento
@@ -242,7 +244,7 @@ Ambas respuestas deben coincidir. Para probar **Reintentar**, arranca únicament
 | `npm run db:logs`           | Sigue los registros de PostgreSQL hasta pulsar `Ctrl+C`.                                    |
 | `npm run db:down`           | Detiene el servicio y conserva el volumen nombrado.                                         |
 
-`npm test` ejecuta las pruebas del motor, la API y Angular sin conexión a PostgreSQL. `npm run test:db` comprueba las restricciones y la consulta del grupo en transacciones que se revierten. Para comprobar los combates entre conexiones independientes utiliza usuarios temporales y limpia únicamente sus datos al terminar.
+`npm test` ejecuta las pruebas del motor, la API y Angular sin conexión a PostgreSQL. `npm run test:db` comprueba las restricciones y la consulta del grupo en transacciones que se revierten. Ejecuta esta suite en una base temporal migrada. Para comprobar los combates y recompensas entre conexiones independientes utiliza usuarios temporales y limpia únicamente sus datos al terminar.
 
 ## Problemas habituales
 
@@ -256,4 +258,4 @@ Ambas respuestas deben coincidir. Para probar **Reintentar**, arranca únicament
 
 ## Próximos hitos
 
-El Hito 7B abordará las recompensas y el 7C la experiencia y la progresión. Después llegarán las sesiones y el despliegue.
+La experiencia se acumula sin modificar niveles ni atributos. El Hito 7C abordará la subida de nivel. Después llegarán las sesiones y el despliegue.

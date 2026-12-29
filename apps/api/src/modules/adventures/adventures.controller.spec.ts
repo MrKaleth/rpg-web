@@ -66,6 +66,7 @@ it('returns only public catalog fields and never resolves combat actions on read
       type: 'TRAINING',
       name: 'Campo de entrenamiento',
       description: expect.any(String),
+      rewardPreview: null,
       totalEncounters: 1,
     },
     {
@@ -73,6 +74,7 @@ it('returns only public catalog fields and never resolves combat actions on read
       type: 'ADVENTURE',
       name: 'La guarida de los goblins',
       description: expect.any(String),
+      rewardPreview: { gold: 25, xpPerCharacter: 100 },
       totalEncounters: 2,
     },
   ]);
@@ -93,6 +95,7 @@ it('requires a single valid adventureId in a JSON object and rejects query param
   for (const data of [
     {},
     { adventureId: ' ' },
+    { adventureId: 'goblin-hideout', rewards: { gold: 500 } },
     { adventureId: 'goblin-hideout', partyId: id },
     { adventureId: 'goblin-hideout', contentVersion: '1.0.0' },
     [],
@@ -117,6 +120,8 @@ it.each(['continue', 'abandon'])(
       {},
       { ...decision, expectedLastCombatId: 'bad' },
       { ...decision, encounterIndex: 1 },
+      { ...decision, grantedRewards: { gold: 500 } },
+      { ...decision, xp: 1 },
       { ...decision, userId: id },
       ...[null, -1, 1.5, '1', 2147483648].map((expectedCombatVersion) => ({
         ...decision,
@@ -185,6 +190,8 @@ it('confirms a defeat in the opening before exposing the first combat and its ev
     status: input.runStatus,
     startedAt: new Date(0),
     finishedAt: new Date(500),
+    reward: null,
+    partyId: input.partyId,
     party: { characters: [{ id: devCharacters[0].id }] },
     combats: [
       {

@@ -52,6 +52,58 @@ strong {
   margin-left: 0.5rem;
   white-space: nowrap;
 }
+.rewarded {
+  padding-block: clamp(1.7rem, 3vw, 2.4rem);
+  .seal {
+    width: clamp(3.65rem, 6vw, 4.6rem);
+  }
+  h2 {
+    margin: 1.15rem 0 0.45rem;
+    font-size: clamp(1.9rem, 3.2vw, 2.55rem);
+  }
+  a.primary {
+    margin-top: 1.45rem;
+  }
+}
+.receipt {
+  width: min(100%, 26rem);
+  margin-top: 1.3rem;
+  padding: 1rem clamp(0.65rem, 3vw, 1.65rem) 0.6rem;
+  background: #0b1528de;
+  border-block: 1px solid #bc975e;
+  font-variant-numeric: tabular-nums;
+  text-shadow: none;
+}
+h3 {
+  font-size: clamp(1.28rem, 2.5vw, 1.5rem);
+  text-wrap: balance;
+}
+.gold,
+.grant,
+dd {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+}
+.gold {
+  margin-top: 0.5rem;
+  color: #f6ce8e;
+  justify-content: center;
+}
+dl {
+  margin: 0.85rem 0 0;
+}
+.grant {
+  border-top: 1px solid #34425b;
+  padding-block: 0.45rem;
+  flex-wrap: wrap;
+  text-align: left;
+}
+dd {
+  margin-left: auto;
+  color: #d5c6fd;
+  font-weight: 600;
+}
 a.primary {
   text-shadow: none;
   margin-top: 2rem;

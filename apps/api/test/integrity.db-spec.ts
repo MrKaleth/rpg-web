@@ -25,6 +25,14 @@ const insertCombat = `INSERT INTO combats (
     id, adventure_run_id, status, encounter_index, encounter_id, snapshot, updated_at
   ) VALUES ($1, $2, $3, $4, 'test', $5, now())`;
 const snapshot = { schemaVersion: 1, participants: [{ id: 'hero', hp: 7 }], finished: false };
+const completedRun = randomUUID();
+const grants = {
+  schemaVersion: 1,
+  entries: [{ characterId: ids.characters, characterName: 'Hero', xp: 100 }],
+};
+const insertReward = `INSERT INTO adventure_rewards (adventure_run_id, gold, experience_grants)
+  VALUES ($1, $2, $3) RETURNING adventure_run_id, gold, experience_grants, granted_at`;
+const rewardForeignKey = 'adventure_rewards_adventure_run_id_fkey';
 
 beforeAll(async () => {
   assertLocalDevelopment();
@@ -37,6 +45,8 @@ beforeAll(async () => {
   await db.query(insertCharacter, [randomUUID(), ids.parties, false, 1, 'lyra']);
   await db.query(insertRun, [ids.adventure_runs, ids.parties, 'ACTIVE']);
   await db.query(insertCombat, [ids.combats, ids.adventure_runs, 'ACTIVE', 0, snapshot]);
+  // Sin combates asociados para que solo el recibo pueda impedir el borrado.
+  await db.query(insertRun, [completedRun, ids.parties, 'COMPLETED']);
 });
 
 beforeEach(async () => {
@@ -166,3 +176,82 @@ it('preserves the JSONB structure independently of the initial version', async (
   );
   expect(rows).toEqual([{ snapshot, version: 0 }]);
 });
+
+it('uses the run ID as the only primary key column and a restrictive foreign key', async () => {
+  const { rows } = await db.query(`
+    SELECT c.contype AS kind, c.conname AS name, a.attname AS column_name,
+           CASE WHEN c.contype = 'f' THEN c.confdeltype END AS delete_action
+    FROM pg_constraint c
+    JOIN pg_attribute a ON a.attrelid = c.conrelid AND c.conkey = ARRAY[a.attnum]
+    WHERE c.conrelid = 'adventure_rewards'::regclass AND c.contype IN ('p', 'f')
+    ORDER BY c.contype
+  `);
+  expect(rows).toEqual([
+    { kind: 'f', name: rewardForeignKey, column_name: 'adventure_run_id', delete_action: 'r' },
+    {
+      kind: 'p',
+      name: 'adventure_rewards_pkey',
+      column_name: 'adventure_run_id',
+      delete_action: null,
+    },
+  ]);
+});
+
+it('preserves a JSONB reward object, supplies the grant date and rejects a second receipt', async () => {
+  const { rows } = await db.query(insertReward, [completedRun, 0, grants]);
+  expect(rows).toEqual([
+    {
+      adventure_run_id: completedRun,
+      gold: 0,
+      experience_grants: grants,
+      granted_at: expect.any(Date),
+    },
+  ]);
+  await expect(db.query(insertReward, [completedRun, 25, grants])).rejects.toMatchObject({
+    code: '23505',
+    constraint: 'adventure_rewards_pkey',
+  });
+});
+
+it('rejects a receipt without an existing run', async () => {
+  await expect(db.query(insertReward, [randomUUID(), 25, grants])).rejects.toMatchObject({
+    code: '23503',
+    constraint: rewardForeignKey,
+  });
+});
+
+it('prevents deletion of the run referenced by a receipt', async () => {
+  await db.query(insertReward, [completedRun, 25, grants]);
+  await expect(
+    db.query('DELETE FROM adventure_runs WHERE id = $1', [completedRun]),
+  ).rejects.toMatchObject({
+    code: '23503',
+    constraint: rewardForeignKey,
+  });
+});
+
+it('rejects negative reward gold', async () => {
+  await expect(db.query(insertReward, [completedRun, -1, grants])).rejects.toMatchObject({
+    code: '23514',
+    constraint: 'adventure_rewards_gold_check',
+  });
+});
+
+it.each(['null', '[]', '1', 'true', JSON.stringify(JSON.stringify(grants))])(
+  'rejects non-object JSONB experience grants (%s)',
+  async (document) => {
+    await expect(db.query(insertReward, [completedRun, 25, document])).rejects.toMatchObject({
+      code: '23514',
+      constraint: 'adventure_rewards_experience_grants_check',
+    });
+  },
+);
+
+it.each(['adventure_run_id', 'gold', 'experience_grants', 'granted_at'])(
+  'requires adventure_rewards.%s',
+  async (column) => {
+    await db.query(insertReward, [completedRun, 25, grants]);
+    const sql = `UPDATE adventure_rewards SET ${column} = NULL WHERE adventure_run_id = $1`;
+    await expect(db.query(sql, [completedRun])).rejects.toMatchObject({ code: '23502', column });
+  },
+);

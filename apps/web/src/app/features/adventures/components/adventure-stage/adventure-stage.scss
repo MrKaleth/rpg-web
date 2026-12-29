@@ -62,6 +62,10 @@ footer {
 footer > * {
   min-width: min(100%, 13rem);
 }
+app-reward-preview {
+  flex-basis: 100%;
+  margin-bottom: 0.4rem;
+}
 .pending {
   flex-basis: 100%;
   text-align: center;
