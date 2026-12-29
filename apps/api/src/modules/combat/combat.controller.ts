@@ -1,9 +1,6 @@
 import {
-  BadRequestException,
   Body,
-  type CanActivate,
   Controller,
-  type ExecutionContext,
   Get,
   HttpCode,
   HttpStatus,
@@ -13,8 +10,8 @@ import {
   Res,
   UseGuards,
 } from '@nestjs/common';
-import type { Request, Response } from 'express';
-import type { ZodType } from 'zod';
+import type { Response } from 'express';
+import { StrictRequestGuard, parse } from '../strict-request.js';
 import { CombatService } from './combat.service.js';
 import type { CombatResponseDto } from './dto/combat-response.dto.js';
 import {
@@ -23,29 +20,8 @@ import {
   createCombatSchema,
 } from './schemas/combat-request.js';
 
-class CombatRequestGuard implements CanActivate {
-  canActivate(context: ExecutionContext): boolean {
-    const request = context.switchToHttp().getRequest<Request>();
-    const hasBody =
-      Number(request.headers['content-length']) > 0 || !!request.headers['transfer-encoding'];
-    if (
-      Object.keys(request.query).length ||
-      (hasBody && (request.method !== 'POST' || !request.is('application/json')))
-    ) {
-      throw new BadRequestException({ code: 'INVALID_REQUEST' });
-    }
-    return true;
-  }
-}
-
-function parse<T>(schema: ZodType<T>, value: unknown, code = 'INVALID_REQUEST'): T {
-  const result = schema.safeParse(value);
-  if (!result.success) throw new BadRequestException({ code });
-  return result.data;
-}
-
 @Controller('combats')
-@UseGuards(CombatRequestGuard)
+@UseGuards(StrictRequestGuard)
 export class CombatController {
   constructor(@Inject(CombatService) private readonly service: CombatService) {}
 

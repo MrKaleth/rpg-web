@@ -5,7 +5,7 @@ const identifier = z
   .max(100)
   .regex(/^[A-Za-z0-9][A-Za-z0-9_-]*$/);
 
-export const combatIdSchema = z.uuid();
+export const combatIdSchema = z.uuid().toLowerCase();
 export const createCombatSchema = z.strictObject({}).optional();
 
 export const actionRequestSchema = z.strictObject({

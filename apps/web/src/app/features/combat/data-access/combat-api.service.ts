@@ -1,6 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
-import { AsyncSubject, map, type Observable, share } from 'rxjs';
+import { map, type Observable } from 'rxjs';
+import { once } from '../../../shared/http/once';
 import type { ActionRequest, CombatResponse } from '../models/combat.model';
 
 const endpoint = '/api/combats';
@@ -8,17 +9,6 @@ const endpoint = '/api/combats';
 function requireCombat(body: CombatResponse | null): CombatResponse {
   if (!body) throw new Error('Missing combat response');
   return body;
-}
-
-// Se comparte solo esta operación. Desuscribirse antes de recibir respuesta cancela la petición.
-function once<T>(request: Observable<T>): Observable<T> {
-  return request.pipe(
-    share({
-      connector: () => new AsyncSubject<T>(),
-      resetOnComplete: false,
-      resetOnError: false,
-    }),
-  );
 }
 
 @Injectable({ providedIn: 'root' })

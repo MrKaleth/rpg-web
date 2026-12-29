@@ -1,0 +1,43 @@
+<section aria-label="Catálogo de aventuras">
+  @for (adventure of adventures(); track adventure.adventureId) {
+    @let training = adventure.type === 'TRAINING';
+    <article [class.training]="training" [attr.aria-labelledby]="'entry-' + $index">
+      <div class="scene">
+        <img
+          [src]="training ? 'party/fighter.svg' : 'combat/goblin-chief.svg'"
+          width="160"
+          height="160"
+          alt=""
+        />
+      </div>
+      <p class="small-caps">
+        {{ training ? 'Práctica' : 'Aventura' }}
+        <svg aria-hidden="true" viewBox="0 0 24 24"><use href="combat/icons.svg#gem" /></svg>
+        {{ adventure.totalEncounters }}
+        {{ adventure.totalEncounters === 1 ? 'encuentro' : 'encuentros' }}
+      </p>
+      <h2 [id]="'entry-' + $index">{{ adventure.name }}</h2>
+      <p class="description">{{ adventure.description }}</p>
+      <button
+        type="button"
+        [class]="training ? 'secondary' : 'primary'"
+        [attr.aria-describedby]="'entry-' + $index"
+        [disabled]="!canStart()"
+        (click)="start.emit(adventure.adventureId)"
+      >
+        <svg aria-hidden="true" viewBox="0 0 24 24">
+          <use [attr.href]="training ? 'combat/icons.svg#swords' : 'combat/icons.svg#flag'" />
+        </svg>
+        {{
+          startingId() === adventure.adventureId
+            ? 'Iniciando…'
+            : training
+              ? 'Iniciar entrenamiento'
+              : 'Iniciar aventura'
+        }}
+      </button>
+    </article>
+  } @empty {
+    <p role="status">No hay aventuras disponibles en este momento.</p>
+  }
+</section>

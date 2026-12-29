@@ -10,7 +10,7 @@ export function resourceName(resourceId: string, quantity = 1): string {
   return noun + (quantity === 1 ? '' : 's') + (level ? ' de nivel ' + level : '');
 }
 
-export function resourcesOf(actor: CombatantResponse) {
+export function resourcesOf(actor: Pick<CombatantResponse, 'resources'>) {
   return Object.entries(actor.resources).map(([id, { current, max }]) => {
     const level = spellLevel(id);
     const available = resourceName(id, current).toLowerCase();

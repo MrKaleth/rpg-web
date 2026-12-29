@@ -1,3 +1,4 @@
+export { transitionParty, type PartyTransition } from './adventure/encounter-transition.js';
 export { createCombat } from './combat/create-combat.js';
 export { advanceCombat, MAX_ADVANCE_STEPS } from './combat/advance-combat.js';
 export { executeAction } from './combat/execute-action.js';

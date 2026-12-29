@@ -21,8 +21,9 @@ p {
   margin-top: 0.25rem;
   color: #d4ddeb;
 }
-button {
+.primary {
   flex-shrink: 0;
+  text-align: center;
 }
 @media (max-width: 36rem) {
   section {

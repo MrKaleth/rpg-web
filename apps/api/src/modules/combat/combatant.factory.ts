@@ -1,4 +1,4 @@
-import { ConflictException, Injectable } from '@nestjs/common';
+import { Injectable, UnprocessableEntityException } from '@nestjs/common';
 import type { Attribute, CombatantInput } from '@rpg/engine';
 import type { Character } from '../../generated/prisma/client.js';
 import { definition, type CombatContent } from '../content/content.service.js';
@@ -29,7 +29,7 @@ export class CombatantFactory {
           character.partySlot !== null,
       )
       .sort((a, b) => a.partySlot - b.partySlot);
-    if (!active.length) throw new ConflictException({ code: 'PARTY_NOT_READY' });
+    if (!active.length) throw new UnprocessableEntityException({ code: 'PARTY_NOT_READY' });
 
     const players = active.map((character, index): CombatantInput => {
       const {
@@ -58,13 +58,19 @@ export class CombatantFactory {
       };
     });
 
-    const enemies = content.encounter.enemyIds.map((enemyId, index): CombatantInput => {
+    return [...players, ...this.enemies(content)];
+  }
+  enemies(content: CombatContent): CombatantInput[] {
+    return content.encounter.enemyIds.map((enemyId, index): CombatantInput => {
       const enemy = definition(content.enemies, enemyId);
       return {
         id: `e${index + 1}`,
         source: { type: 'ENEMY', enemyId },
         side: 'ENEMY',
-        name: `${enemy.name} ${index + 1}`,
+        name:
+          content.encounter.enemyIds.filter((id) => id === enemyId).length > 1
+            ? `${enemy.name} ${index + 1}`
+            : enemy.name,
         level: enemy.level,
         maxHp: enemy.maxHp,
         currentHp: enemy.maxHp,
@@ -72,7 +78,5 @@ export class CombatantFactory {
         ...loadProfile(enemy),
       };
     });
-
-    return [...players, ...enemies];
   }
 }

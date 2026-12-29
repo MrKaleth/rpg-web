@@ -2,7 +2,7 @@
 
 RPG web de gestión de grupo y combate PvE por turnos inspirado en el SRD 5.2.1 de D&D 2024. El proyecto sirve para aprender arquitectura full-stack con Angular y NestJS y construir un juego de portfolio ampliable. El primer objetivo jugable será completar una aventura corta con un grupo de personajes.
 
-**Hito 6 · Combate jugable en Angular.** Puedes enfrentarte a la patrulla de goblins [en el navegador](http://localhost:4200/combat) o [desde PowerShell](docs/api.md#jugar-desde-powershell). NestJS coordina el [motor](docs/combat-engine.md), guarda cada decisión en PostgreSQL y permite reanudar después de reiniciar la API. La [guía de persistencia del combate](docs/combat-persistence.md) explica las transacciones y la concurrencia.
+**Hito 7A · Aventuras por encuentros.** Abre [Mi grupo](http://localhost:4200/party) y entra en [Aventuras](http://localhost:4200/adventures). Elige un entrenamiento o **La guarida de los goblins**. NestJS coordina el [motor](docs/combat-engine.md) y guarda cada decisión en PostgreSQL. La [guía de aventuras](docs/adventure-flow.md) explica el recorrido, los estados y las pruebas.
 
 La pantalla [Mi grupo](http://localhost:4200/party) muestra el oro, los personajes activos y las reservas. La consulta del grupo sigue siendo de solo lectura. El acceso es provisional y exclusivo de desarrollo. Todos los clientes comparten la identidad configurada en el servidor.
 
@@ -125,7 +125,13 @@ En `apps/api/src/modules/`, `UsersModule` exporta `CurrentUserService`. Solo con
 
 Angular carga `apps/web/src/app/features/party/` al entrar en `/party`. `PartyApiService` utiliza la ruta relativa de la API. `PartyStore` mantiene los datos, la carga y los errores con Signals durante la vida de la página. Las listas de activos y reservas se derivan de la respuesta y conservan su orden.
 
-## Combate de entrenamiento
+## Aventuras y entrenamiento
+
+Tras superar la patrulla en la guarida puedes volver al grupo, cerrar el navegador y retomar el intento desde **Aventuras**. Revisa los HP y los espacios de conjuro antes de continuar hacia el jefe. Cada personaje caído volverá con 1 HP. Los daños posteriores de la apertura del segundo combate ya aparecen en su estado confirmado.
+
+Puedes abandonar cualquier intento activo tras confirmarlo. El resultado se conserva en `/adventures?run=…`. El siguiente intento vuelve a empezar con el grupo recuperado. También se puede [jugar el entrenamiento desde PowerShell](docs/api.md#jugar-desde-powershell).
+
+### Combate de entrenamiento
 
 Con la base preparada y `npm run dev` activo, consulta `GET /api/combats/active`. Una respuesta 204 indica que puedes crear una partida con `POST /api/combats`. Para continuar, selecciona una opción de `availableActions` y envía la intención junto con `expectedVersion` a `POST /api/combats/:combatId/actions`. El servidor resuelve el turno y las decisiones automáticas de los goblins. Si recibes un conflicto de versión, consulta el combate por su ID y revisa el nuevo menú.
 
@@ -250,4 +256,4 @@ Ambas respuestas deben coincidir. Para probar **Reintentar**, arranca únicament
 
 ## Próximos hitos
 
-El Hito 7 incorporará la aventura, las recompensas y la progresión. Después llegarán las sesiones y el despliegue.
+El Hito 7B abordará las recompensas y el 7C la experiencia y la progresión. Después llegarán las sesiones y el despliegue.

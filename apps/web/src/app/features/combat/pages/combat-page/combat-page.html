@@ -3,11 +3,16 @@
   @let phase = store.phase();
   @let combat = store.confirmedCombat();
   <app-combat-header
-    [encounter]="combat?.encounter?.name"
+    [combat]="combat"
+    [canAbandon]="store.canAbandon()"
+    (abandon)="store.requestAbandon()"
     [round]="view?.round"
     [speed]="playback.speed()"
     (speedChange)="playback.setSpeed($event)"
   />
+  @if (store.confirmingAbandon()) {
+    <app-abandon-confirmation (cancelled)="store.cancel()" (confirmed)="store.abandon()" />
+  }
   <div class="sr-only" aria-live="polite" aria-atomic="true">{{ status() }}</div>
   @if (store.notice(); as notice) {
     <p class="notice" role="status">{{ notice }}</p>
@@ -57,9 +62,9 @@
             </section>
           }
         </div>
-        @if (store.isFinished() && combat.state.outcome) {
+        @if (store.isFinished()) {
           <app-combat-result
-            [outcome]="combat.state.outcome"
+            [combat]="combat"
             [allies]="allies()"
             [starting]="store.isStarting()"
             (start)="store.createCombat()"
@@ -100,6 +105,16 @@
       </div>
       <app-combat-log [entries]="playback.log()" />
     </div>
+  } @else if (store.pendingRun(); as run) {
+    <section class="training">
+      <div class="seal"><img src="party/fighter.svg" width="180" height="180" alt="" /></div>
+      <p class="small-caps">Aventura en curso</p>
+      <h1>{{ run.name }}</h1>
+      <p>Has superado {{ run.lastCombat.name }}. Revisa tu grupo antes del siguiente encuentro.</p>
+      <a class="primary" routerLink="/adventures" [queryParams]="{ run: run.id }">
+        Continuar aventura
+      </a>
+    </section>
   } @else if (phase === 'idle' || store.isStarting()) {
     <section class="training">
       <div class="seal"><img src="party/fighter.svg" width="180" height="180" alt="" /></div>
@@ -115,6 +130,7 @@
         <svg aria-hidden="true" viewBox="0 0 24 24"><use href="combat/icons.svg#swords" /></svg>
         {{ store.isStarting() ? 'Iniciando combate…' : 'Iniciar combate' }}
       </button>
+      <a routerLink="/adventures">Ver aventuras</a>
     </section>
   } @else if (phase !== 'error') {
     <p class="notice loading">{{ status() }}</p>

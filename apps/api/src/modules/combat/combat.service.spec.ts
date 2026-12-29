@@ -3,15 +3,22 @@ import { Test } from '@nestjs/testing';
 import { combatSnapshotSchema } from '@rpg/engine';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { devCharacters } from '../../../prisma/development-data.js';
+import { runFixture } from '../../../test/adventure-run.fixture.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import { ContentService } from '../content/content.service.js';
 import { CurrentUserService } from '../users/current-user.service.js';
-import { CombatRepository, type CombatRecord } from './combat.repository.js';
+import type { RunRecord } from '../adventures/adventure-run.repository.js';
+import { CombatRepository } from './combat.repository.js';
 import { CombatService } from './combat.service.js';
 import { CombatantFactory } from './combatant.factory.js';
 import { ServerDiceRoller } from './dice-roller.js';
 
-const party = { id: 'group', characters: devCharacters, adventureRuns: [] };
+const party = {
+  id: 'group',
+  characters: devCharacters,
+  adventureRuns: [],
+  _count: { adventureRuns: 2 },
+};
 const ids = { combatId: 'combat', adventureRunId: 'run', version: 0 };
 const pass = { expectedVersion: 0, action: { type: 'END_TURN' } } as const;
 
@@ -22,7 +29,25 @@ function failure(status: number, code: string) {
 async function setup(...rolls: number[]) {
   const repository = {
     getParty: vi.fn<CombatRepository['getParty']>().mockResolvedValue(party),
-    create: vi.fn<CombatRepository['create']>().mockResolvedValue(ids),
+    create: vi.fn<CombatRepository['create']>().mockImplementation(async (input) => ({
+      id: ids.adventureRunId,
+      startedAt: new Date(0),
+      adventureId: input.adventureId,
+      contentVersion: input.contentVersion,
+      status: input.runStatus,
+      finishedAt: input.runStatus === 'ACTIVE' ? null : new Date(0),
+      party: { characters: devCharacters.map(({ id }) => ({ id })) },
+      combats: [
+        {
+          id: ids.combatId,
+          version: 0,
+          encounterIndex: 0,
+          encounterId: input.encounterId,
+          snapshot: input.snapshot,
+          status: input.status,
+        },
+      ],
+    })),
     find: vi.fn<CombatRepository['find']>().mockResolvedValue(null),
     save: vi.fn<CombatRepository['save']>().mockResolvedValue(undefined),
   };
@@ -46,23 +71,10 @@ async function setup(...rolls: number[]) {
   async function begin() {
     const created = await service.create();
     const [input] = repository.create.mock.calls[0];
-    const record: CombatRecord = {
-      id: ids.combatId,
-      adventureRunId: ids.adventureRunId,
-      version: 0,
-      encounterIndex: 0,
-      encounterId: input.encounterId,
-      snapshot: input.snapshot,
-      status: input.status,
-      adventureRun: {
-        adventureId: input.adventureId,
-        contentVersion: input.contentVersion,
-        status: input.runStatus,
-        finishedAt: input.runStatus === 'ACTIVE' ? null : new Date(0),
-      },
-    };
-    repository.find.mockResolvedValue(record);
-    return { record, created, input };
+    const run: RunRecord = await repository.create.mock.results[0].value;
+    const record = run.combats[0];
+    repository.find.mockResolvedValue(run);
+    return { record, run, created, input };
   }
   return { service, repository, roll, getCurrentUserId, begin };
 }
@@ -81,6 +93,7 @@ it('persists one stable turn with initiatives, two early enemies and the first p
   expect(input).toMatchObject({
     userId: 'owner',
     partyId: 'group',
+    expectedRunCount: 2,
     encounterId: 'goblin-patrol',
     adventureId: 'training-ground',
     contentVersion: '1.0.0',
@@ -105,14 +118,14 @@ it('persists one stable turn with initiatives, two early enemies and the first p
 
 it.each([
   { group: null, status: 404, code: 'PARTY_NOT_FOUND' },
-  { group: { ...party, characters: [] }, status: 409, code: 'PARTY_NOT_READY' },
+  { group: { ...party, characters: [] }, status: 422, code: 'PARTY_NOT_READY' },
   {
-    group: { ...party, adventureRuns: [{ combats: [] }] },
+    group: { ...party, adventureRuns: [runFixture('ACTIVE', 'VICTORY')] },
     status: 409,
     code: 'ACTIVE_ADVENTURE_EXISTS',
   },
   {
-    group: { ...party, adventureRuns: [{ combats: [{ id: 'active' }] }] },
+    group: { ...party, adventureRuns: [runFixture('ACTIVE', 'ACTIVE')] },
     status: 409,
     code: 'ACTIVE_COMBAT_EXISTS',
   },
@@ -124,9 +137,12 @@ it.each([
 ])('blocks creation with $code before any rolls', async ({ group, status, code }) => {
   const { service, repository, roll } = await setup();
   repository.getParty.mockResolvedValue(group);
+  const before = structuredClone(group);
   await expect(service.create()).rejects.toMatchObject(failure(status, code));
+  expect(group).toEqual(before);
   expect(roll).not.toHaveBeenCalled();
   expect(repository.create).not.toHaveBeenCalled();
+  expect(repository.save).not.toHaveBeenCalled();
 });
 
 it('limits reads to the current user and conceals absent or unowned combats', async () => {
@@ -265,7 +281,7 @@ it.each(['corrupt', 'unsupported', 'content', 'run', 'profile', 'empty'] as cons
   'preserves a stored combat on %s failure',
   async (problem) => {
     const { service, begin, repository, roll } = await setup(20, 12, 10, 5, 4);
-    const { record, input } = await begin();
+    const { record, run, input } = await begin();
     let code = 'INVALID_COMBAT_SNAPSHOT';
     switch (problem) {
       case 'corrupt':
@@ -276,11 +292,11 @@ it.each(['corrupt', 'unsupported', 'content', 'run', 'profile', 'empty'] as cons
         code = 'UNSUPPORTED_SNAPSHOT_VERSION';
         break;
       case 'content':
-        record.adventureRun.contentVersion = 'unknown';
+        run.contentVersion = 'unknown';
         code = 'CONTENT_VERSION_NOT_FOUND';
         break;
       case 'run':
-        record.adventureRun.status = 'COMPLETED';
+        run.status = 'COMPLETED';
         break;
       case 'profile':
         input.snapshot.combatants['p1'].abilities = ['bite'];

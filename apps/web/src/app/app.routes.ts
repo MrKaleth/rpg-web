@@ -10,6 +10,14 @@ export const routes: Routes = [
       import('./features/party/pages/party-page/party-page').then((page) => page.PartyPage),
   },
   {
+    path: 'adventures',
+    title: 'Aventuras · RPG Web',
+    loadComponent: () =>
+      import('./features/adventures/pages/adventures-page/adventures-page').then(
+        (page) => page.AdventuresPage,
+      ),
+  },
+  {
     path: 'combat',
     title: 'Combate · RPG Web',
     loadComponent: () =>

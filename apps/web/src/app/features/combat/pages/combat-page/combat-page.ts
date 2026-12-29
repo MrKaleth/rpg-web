@@ -7,12 +7,14 @@ import {
   inject,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { distinctUntilChanged, map } from 'rxjs';
+import { AbandonConfirmation } from '../../../adventures/components/abandon-confirmation/abandon-confirmation';
+import { readEncounterInfo } from '../../../adventures/encounter-navigation';
 import { CombatActionPanel } from '../../components/combat-action-panel/combat-action-panel';
 import { CombatHeader } from '../../components/combat-header/combat-header';
 import { CombatLog } from '../../components/combat-log/combat-log';
-import { CombatResult } from '../../components/combat-result/combat-result';
+import { CombatResult, resultTitle } from '../../components/combat-result/combat-result';
 import { CombatantCard } from '../../components/combatant-card/combatant-card';
 import { InitiativeBar } from '../../components/initiative-bar/initiative-bar';
 import { CombatPlaybackService } from '../../playback/combat-playback.service';
@@ -22,6 +24,7 @@ import { CombatStore } from '../../state/combat.store';
   selector: 'app-combat-page',
   imports: [
     RouterLink,
+    AbandonConfirmation,
     CombatHeader,
     InitiativeBar,
     CombatantCard,
@@ -69,25 +72,36 @@ export class CombatPage {
         return 'Actualizando el combate…';
       case 'submitting':
         return this.store.isStarting() ? 'Iniciando combate…' : 'Resolviendo acción…';
+      case 'abandoning':
+        return 'Abandonando la aventura…';
       case 'replaying':
         return this.playback.cue()?.actorId ? this.playback.message() : '';
       case 'ready':
         return 'Turno de ' + this.actor()?.name;
-      case 'finished':
-        return this.store.confirmedCombat()?.status === 'VICTORY' ? 'Victoria' : 'Derrota';
+      case 'finished': {
+        const combat = this.store.confirmedCombat();
+        return combat ? resultTitle(combat) : '';
+      }
       default:
         return '';
     }
   });
 
   constructor() {
+    let previous = this.store.phase();
+    // Tras NavigationEnd el Router ya no expone info. Solo pertenece al primer destino.
+    let info: unknown = inject(Router).currentNavigation()?.extras.info;
     this.route.queryParamMap
       .pipe(
         map((params) => params.get('id')),
         distinctUntilChanged(),
         takeUntilDestroyed(),
       )
-      .subscribe((id) => this.store.enter(id));
+      .subscribe((id) => {
+        const initial = readEncounterInfo(info, id);
+        info = undefined;
+        this.store.enter(id, initial);
+      });
 
     // En modo instantáneo puede aparecer otro control bajo el puntero antes del segundo clic.
     const clicks = new AbortController();
@@ -107,7 +121,6 @@ export class CombatPage {
     inject(DestroyRef).onDestroy(() => clicks.abort());
 
     // Solo se cambia el foco al pasar de una decisión a otra, después de renderizar sus controles.
-    let previous = this.store.phase();
     afterRenderEffect(() => {
       const phase = this.store.phase();
       const current = this.host.ownerDocument.activeElement;
@@ -117,7 +130,8 @@ export class CombatPage {
       if (changed) {
         this.returnFocus = null;
         if (phase === 'ready') this.focus('app-combat-action-panel button');
-        if (phase === 'finished') this.focus('app-combat-result button');
+        if (phase === 'finished') this.focus('app-combat-result :is(button,a)');
+        if (phase === 'between') this.focus('.training a');
         if (phase === 'replaying') this.focus('.skip');
         if (phase === 'error') this.focus('.failure :is(button,a)');
       }

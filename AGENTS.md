@@ -2,7 +2,7 @@
 
 RPG web de gestión de grupo y combate PvE por turnos inspirado en el SRD 5.2.1 de D&D 2024. El grupo incluye al protagonista y a compañeros reclutables. La progresión de referencia es de 20 niveles y el combate se desarrolla sin tablero táctico.
 
-Avanza por hitos hacia una primera experiencia jugable de principio a fin (vertical slice). Respeta el alcance del hito en curso. El Hito 6 permite jugar un entrenamiento desde Angular y reanudarlo desde PostgreSQL.
+Avanza por hitos hacia una primera experiencia jugable de principio a fin (vertical slice). Respeta el alcance del hito en curso. El Hito 7A permite jugar aventuras lineales con desgaste entre encuentros. Las recompensas y la progresión corresponden a 7B y 7C.
 
 ## Arquitectura y límites
 
@@ -36,8 +36,14 @@ Avanza por hitos hacia una primera experiencia jugable de principio a fin (verti
 
 - Sigue la [guía de persistencia](docs/combat-persistence.md) y el [contrato REST](docs/api.md#combates-de-entrenamiento). `CombatService` coordina el motor. `ContentModule` resuelve el catálogo versionado y `CombatantFactory` construye participantes independientes.
 - Obtén el propietario con `CurrentUserService` y el actor desde el snapshot. Las consultas GET no tiran dados ni modifican la partida. Los eventos pertenecen solo a la operación confirmada.
-- Centraliza las transacciones en `CombatRepository`. Comprueba versión, estado activo y propiedad en la escritura. Un conflicto exige volver a consultar el combate. Cierra aventura y combate en la misma transacción.
+- Comparte las operaciones transaccionales entre `CombatRepository` y `AdventureRunRepository`. En toda mutación de un intento existente bloquea primero su fila, relee el último encuentro y verifica propiedad, estado, ID y revisión. Cierra los recursos de forma atómica cuando corresponda.
 - Ejecuta `npm run test:db` para comprobar JSONB, reanudación, rollback y carreras reales. Usa datos temporales identificables y limpia solo los creados por la prueba.
+
+## Aventuras
+
+- Consulta el [flujo de aventuras](docs/adventure-flow.md). Resuelve el contenido por ID y versión. El primer snapshot fija el grupo mediante `source.characterId`. Usa `transitionParty()` para continuar sin restaurar recursos.
+- Una victoria intermedia deja el intento activo sin combate activo. El abandono durante combate conserva su snapshot y cierra ambos recursos. Entre encuentros conserva íntegra la victoria anterior.
+- En `/adventures` declara `AdventureStore` en la página y usa las operaciones del DTO. Al iniciar o continuar, transfiere el combate mediante `NavigationExtras.info`. Captura `Router.currentNavigation()` durante la activación de la página de combate y consume la información una vez. F5 recupera por ID.
 
 ## Interfaz de combate
 
@@ -63,6 +69,6 @@ Avanza por hitos hacia una primera experiencia jugable de principio a fin (verti
 4. Motor de combate y pruebas unitarias.
 5. API de combate y persistencia JSONB.
 6. Interfaz de combate jugable.
-7. Aventura completa, recompensas y progresión.
+7. Flujo de aventuras (7A), recompensas (7B) y progresión (7C).
 8. Autenticación y sesiones.
 9. Pruebas de integración y despliegue.

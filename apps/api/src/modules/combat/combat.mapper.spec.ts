@@ -55,6 +55,16 @@ function start(rolls: number[]) {
   const initial = unwrap(createCombat(inputs, context));
   const turn = unwrap(advanceCombat(initial.state, context));
   return {
+    status: 'ACTIVE' as const,
+    adventure: {
+      adventureId: 'training-ground',
+      adventureName: 'Campo de entrenamiento',
+      adventureType: 'TRAINING' as const,
+      encounterIndex: 0,
+      totalEncounters: 1,
+      runPhase: 'IN_COMBAT' as const,
+      isLastCombat: true,
+    },
     combatId: 'combat-id',
     adventureRunId: 'adventure-id',
     version: 0,
@@ -181,6 +191,8 @@ it('returns no active participant or available actions after the final blow', ()
     version: 1,
     snapshot: combatSnapshotSchema.parse(blast.state),
     events: blast.events,
+    status: 'VICTORY',
+    adventure: { ...input.adventure, runPhase: 'COMPLETED' },
   });
   expect(dto).toMatchObject({
     status: 'VICTORY',

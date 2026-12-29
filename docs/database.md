@@ -53,7 +53,7 @@ erDiagram
 - **`parties`** guarda el nombre y el oro compartido. Cada grupo pertenece a un usuario y `UNIQUE (user_id)` permite como máximo un grupo por usuario.
 - **`characters`** guarda la identidad, el nivel, la experiencia, los seis atributos y los HP máximos de cada personaje. `UNIQUE (party_id, party_slot)` evita repetir posiciones activas y `UNIQUE (party_id, companion_id)` impide reclutar dos veces al mismo compañero. PostgreSQL admite varios `NULL` en ambos índices. Así caben varios personajes en reserva y varios sin identificador de compañero.
 - **`adventure_runs`** registra cada intento de un grupo, la versión del contenido y sus fechas. El estado inicial es `ACTIVE`. Los intentos terminados conservan su resultado `COMPLETED`, `FAILED` o `ABANDONED`.
-- **`combats`** conserva los encuentros de cada intento, incluidos los que terminan en `VICTORY` o `DEFEAT`. El estado inicial es `ACTIVE`. La clave única `(adventure_run_id, encounter_index)` permite ordenar los encuentros sin duplicar la posición actual en la aventura.
+- **`combats`** conserva los encuentros de cada intento. Pasa de `ACTIVE` a `VICTORY`, `DEFEAT` o `ABANDONED`. La clave única `(adventure_run_id, encounter_index)` permite ordenar los encuentros sin duplicar la posición actual en la aventura.
 
 PostgreSQL genera los UUID con `gen_random_uuid()`. Las claves foráneas obligatorias usan `ON DELETE RESTRICT` para proteger el historial. Las fechas son `timestamptz(3)`. La creación y el inicio usan `now()`. Prisma gestiona `updated_at` mediante `@updatedAt`, por lo que las escrituras SQL directas deben aportar ese valor.
 
@@ -72,6 +72,8 @@ Las [definiciones de entrenamiento](../apps/api/src/modules/content/training.ts)
 | `snapshot.schemaVersion`         | Versión 1 de la estructura JSON validada por el motor.                        |
 
 El [flujo de persistencia](combat-persistence.md) usa las tablas existentes. `CombatRepository` crea juntos la aventura y el combate. Guarda el documento validado con Zod en `AWAITING_ACTION` o `FINISHED`. Cada actualización exige el identificador, la versión esperada, el estado activo y la asociación con la aventura del propietario. Una victoria cierra el entrenamiento como `COMPLETED` y una derrota como `FAILED`. El cierre es atómico. Ninguna decisión modifica la ficha persistente del personaje.
+
+La [migración de abandono](../apps/api/prisma/migrations/20261229175913_add_abandoned_combat_status/migration.sql) amplía únicamente el enum `combat_status`. El esquema ya admite abandonar un intento y conserva el UUID de cada personaje dentro del JSONB. Al abandonar durante un combate se actualizan su estado, revisión y `updated_at`, manteniendo el documento jugable intacto. Entre encuentros solo se cierra el intento. Consulta la [matriz de estados y bloqueos](adventure-flow.md).
 
 ## SQL manual
 

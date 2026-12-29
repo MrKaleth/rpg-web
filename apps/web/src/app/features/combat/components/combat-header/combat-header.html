@@ -3,11 +3,20 @@
     ><svg aria-hidden="true" viewBox="0 0 24 24"><use href="combat/icons.svg#arrow" /></svg>Mi
     grupo</a
   >
-  @if (encounter()) {
-    <div class="title">
-      <h1>{{ encounter() }}</h1>
-      <p class="small-caps">Ronda {{ round() }}</p>
-    </div>
+  @if (combat(); as current) {
+    <p class="adventure">
+      {{ current.adventureName }}
+      @if (current.totalEncounters > 1) {
+        <span>Encuentro {{ current.encounterIndex + 1 }} de {{ current.totalEncounters }}</span>
+      }
+    </p>
+    <h1>{{ current.encounter.name }}</h1>
+    <p class="round small-caps">Ronda {{ round() }}</p>
+    @if (canAbandon()) {
+      <button type="button" class="retire" aria-haspopup="dialog" (click)="abandon.emit()">
+        Abandonar aventura
+      </button>
+    }
   }
   <div role="group" aria-label="Velocidad de reproducción">
     <svg aria-hidden="true" viewBox="0 0 24 24"><use href="combat/icons.svg#speed" /></svg>

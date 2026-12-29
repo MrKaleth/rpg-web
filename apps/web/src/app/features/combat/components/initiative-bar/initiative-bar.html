@@ -12,7 +12,7 @@
         [class.enemy]="actor.side === 'ENEMY'"
       >
         <img [src]="identity(actor).portrait" width="38" height="38" alt="" />
-        <span class="sr-only">{{ actor.side === 'ENEMY' ? 'Enemigo' : 'Aliado' }}</span>
+        <span class="sr-only">{{ actor.side === 'ENEMY' ? identity(actor).label : 'Aliado' }}</span>
         <span>{{ actor.name }}</span>
         @if (!actor.currentHp) {
           <span class="lost">Caído</span>

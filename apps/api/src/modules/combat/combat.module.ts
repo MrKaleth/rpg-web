@@ -12,5 +12,6 @@ import { ServerDiceRoller } from './dice-roller.js';
   imports: [PrismaModule, UsersModule, ContentModule],
   controllers: [CombatController],
   providers: [CombatRepository, CombatService, CombatantFactory, ServerDiceRoller],
+  exports: [CombatService, CombatantFactory, ServerDiceRoller],
 })
 export class CombatModule {}

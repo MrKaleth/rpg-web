@@ -103,7 +103,7 @@ it('creates independent goblins from the same enemy definition', () => {
 
 it('rejects a party without active participants', () => {
   expect(() => factory.build([{ ...cleric, partySlot: null }], content)).toThrow(
-    expect.objectContaining({ status: 409, response: { code: 'PARTY_NOT_READY' } }),
+    expect.objectContaining({ status: 422, response: { code: 'PARTY_NOT_READY' } }),
   );
 });
 

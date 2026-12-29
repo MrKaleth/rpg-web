@@ -23,6 +23,7 @@ enum CombatStatus {
   ACTIVE
   VICTORY
   DEFEAT
+  ABANDONED
 
   @@map("combat_status")
 }

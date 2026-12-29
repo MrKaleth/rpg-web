@@ -1,0 +1,103 @@
+section {
+  box-shadow: 0 1rem 2rem #0206116b;
+  border-radius: 0.6rem;
+  border: 1px solid var(--line);
+  background: #0b1220;
+}
+header,
+footer,
+.detail {
+  display: flex;
+  align-items: center;
+}
+header {
+  justify-content: space-between;
+  gap: 1.1rem;
+  color: #fff6e3;
+  text-shadow: 0 2px 5px #030713;
+  border-radius: 0.55rem 0.55rem 0 0;
+  background:
+    linear-gradient(90deg, #0b1429f5, #0b14294f, #0b1429e6),
+    linear-gradient(#060d1926, #050e20a1),
+    url('/combat/pass.svg') center 37% / cover;
+  padding: clamp(1.3rem, 3vw, 2.1rem);
+}
+h2 {
+  font-size: clamp(1.45rem, 2.6vw, 1.95rem);
+  margin-top: 0.45rem;
+  text-wrap: balance;
+}
+.small-caps {
+  color: #ffd69b;
+}
+.detail {
+  gap: 0.55rem;
+  margin-top: 0.85rem;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+.detail svg {
+  color: var(--gold);
+  width: 1.1rem;
+}
+.next {
+  text-align: right;
+}
+.progress {
+  background: #3e4555;
+  height: 0.22rem;
+  span {
+    display: block;
+    height: 100%;
+    background: #e8c98e;
+  }
+}
+footer {
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.85rem;
+  border-top: 1px solid #384256;
+  padding: clamp(1rem, 2vw, 1.6rem);
+}
+footer > * {
+  min-width: min(100%, 13rem);
+}
+.pending {
+  flex-basis: 100%;
+  text-align: center;
+  color: var(--gold);
+}
+a.primary:hover {
+  background: #ffdf9e;
+  color: #17120e;
+  text-decoration: none;
+}
+a[aria-disabled] {
+  background: #202938;
+  border-color: #687891;
+  color: #acb6c4;
+  pointer-events: none;
+}
+@media (max-width: 46rem) {
+  header {
+    flex-direction: column;
+    text-align: center;
+    background-image: linear-gradient(#050c1db5, #050c1ddd), url('/combat/pass.svg');
+  }
+  .detail {
+    justify-content: center;
+    margin-top: 0.5rem;
+  }
+  .next {
+    padding-top: 0.9rem;
+    text-align: center;
+    width: 100%;
+    border-top: 1px solid var(--line);
+  }
+  footer {
+    gap: 0.6rem;
+  }
+  footer > * {
+    width: min(100%, 19rem);
+  }
+}

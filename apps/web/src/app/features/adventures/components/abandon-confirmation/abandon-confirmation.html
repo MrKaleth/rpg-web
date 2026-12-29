@@ -1,0 +1,15 @@
+<dialog
+  #dialog
+  aria-labelledby="abandon-title"
+  aria-describedby="abandon-text"
+  (cancel)="escape($event)"
+>
+  <h2 id="abandon-title">¿Abandonar la aventura?</h2>
+  <p id="abandon-text">
+    Se perderá el progreso de este intento. El grupo comenzará recuperado en la siguiente aventura.
+  </p>
+  <div>
+    <button type="button" class="keep" (click)="answer(false)">Seguir jugando</button>
+    <button type="button" class="abandon" (click)="answer(true)">Abandonar aventura</button>
+  </div>
+</dialog>

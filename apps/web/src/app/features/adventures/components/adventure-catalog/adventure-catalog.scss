@@ -1,0 +1,92 @@
+section {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(1.25rem, 2.4vw, 2rem);
+}
+article {
+  display: flex;
+  align-items: center;
+  text-align: center;
+  flex-direction: column;
+  border: 1px solid #977749;
+  background: linear-gradient(#29222b, #121a28 58%, #0c1421);
+  border-radius: 0.6rem;
+  box-shadow: 0 1rem 2rem #0206116b;
+  padding-bottom: clamp(1.4rem, 3vw, 2.3rem);
+}
+article.training {
+  border-color: #586780;
+  background: linear-gradient(#253955, #121d2e 58%, #0c1421);
+}
+.scene {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  border-radius: 0.55rem 0.55rem 0 0;
+  height: clamp(10.5rem, 19vw, 14rem);
+  background:
+    linear-gradient(transparent 46%, #101723 99%),
+    url('/party/valley.svg') center / cover,
+    radial-gradient(ellipse at 50% 80%, #ffc677, #a25138 33%, #492937 65%, #171727);
+}
+.training .scene {
+  background:
+    linear-gradient(transparent 48%, #101b2c),
+    url('/combat/pass.svg') center top / cover;
+}
+img {
+  width: clamp(7.5rem, 13vw, 10rem);
+  height: auto;
+  filter: drop-shadow(0 0.55rem 0.6rem #050815bc);
+  transform: translateY(0.65rem);
+}
+.small-caps {
+  display: flex;
+  gap: 0.65rem;
+  align-items: center;
+  margin: 0.6rem 0 0.7rem;
+}
+.small-caps svg {
+  width: 0.68rem;
+  fill: currentColor;
+}
+.training .small-caps {
+  color: #afdbf2;
+}
+h2 {
+  padding-inline: 1rem;
+  font-size: clamp(1.65rem, 2.5vw, 2rem);
+  text-wrap: balance;
+}
+.description {
+  margin: 0.8rem auto 1.6rem;
+  width: min(87%, 23rem);
+  color: #c6d1e3;
+  text-wrap: pretty;
+}
+button {
+  width: min(88%, 16.5rem);
+  margin-top: auto;
+  min-height: 3rem;
+}
+@media (max-width: 46rem) {
+  section {
+    grid-template-columns: 1fr;
+    max-width: 27rem;
+    margin: auto;
+  }
+  .description {
+    font-size: 0.94rem;
+    margin-bottom: 1.15rem;
+  }
+  .scene {
+    height: 8.75rem;
+  }
+  img {
+    width: 6.4rem;
+  }
+  .small-caps {
+    font-size: 0.7rem;
+    letter-spacing: 0.11em;
+  }
+}

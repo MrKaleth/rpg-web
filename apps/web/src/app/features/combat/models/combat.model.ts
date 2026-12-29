@@ -1,3 +1,5 @@
+import type { AdventureType, RunPhase } from '../../adventures/models/adventure.model';
+
 export type CombatOutcome = 'VICTORY' | 'DEFEAT';
 
 export interface ActiveEffect {
@@ -113,8 +115,15 @@ export interface CombatState extends CombatDisplayState {
 export interface CombatResponse {
   combatId: string;
   adventureRunId: string;
+  adventureId: string;
+  adventureName: string;
+  adventureType: AdventureType;
+  encounterIndex: number;
+  totalEncounters: number;
+  runPhase: RunPhase;
+  isLastCombat: boolean;
   version: number;
-  status: 'ACTIVE' | CombatOutcome;
+  status: 'ACTIVE' | CombatOutcome | 'ABANDONED';
   encounter: { id: string; name: string };
   state: CombatState;
   availableActions: AvailableAction[];

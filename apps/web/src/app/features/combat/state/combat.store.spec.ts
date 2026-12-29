@@ -7,6 +7,7 @@ import {
 import { createEnvironmentInjector, EnvironmentInjector } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
+import { encounterFixture, RUN_ID, runFixture } from '../../adventures/testing/adventure.fixture';
 import type { AbilityPresentation, UseAbility } from '../models/combat.model';
 import { CombatPlaybackService } from '../playback/combat-playback.service';
 import {
@@ -20,6 +21,9 @@ import { CombatStore } from './combat.store';
 const otherId = 'c75806b4-d79d-4891-83f1-e3cc9d38765a';
 const endpoint = '/api/combats';
 const activeUrl = endpoint + '/active';
+const activeRun = '/api/adventure-runs/active';
+const runUrl = '/api/adventure-runs/' + RUN_ID;
+const abandonUrl = runUrl + '/abandon';
 const byId = endpoint + '/' + COMBAT_ID;
 const actions = byId + '/actions';
 
@@ -87,6 +91,7 @@ describe('CombatStore', () => {
   function start(): TestRequest {
     store.enter(null);
     noActive(http.expectOne(activeUrl));
+    noActive(http.expectOne(activeRun));
     store.createCombat();
     return http.expectOne({ method: 'POST', url: endpoint });
   }
@@ -100,6 +105,10 @@ describe('CombatStore', () => {
 
   function expectBlocked(): void {
     expect(store.canAct()).toBe(false);
+    expect(store.canAbandon()).toBe(false);
+    store.requestAbandon();
+    expect(store.confirmingAbandon()).toBe(false);
+    store.abandon();
     expect(store.canConfirm()).toBe(false);
     expect(store.canEndTurn()).toBe(false);
     expect(store.abilities()).toEqual([]);
@@ -114,7 +123,7 @@ describe('CombatStore', () => {
     http.expectNone((request) => request.method === 'POST');
   }
 
-  it('waits for the initial read, offers creation only after a 204 and accepts one click', () => {
+  it('waits for both active reads, offers creation only after two 204s and accepts one click', () => {
     expect(store.phase()).toBe('loading');
     expect(store.confirmedCombat()).toBeNull();
     expect(playback.displayState()).toBeNull();
@@ -122,6 +131,9 @@ describe('CombatStore', () => {
     store.enter(null);
     expectBlocked();
     noActive(http.expectOne({ method: 'GET', url: activeUrl }));
+    expect(store.phase()).toBe('loading');
+    expectBlocked();
+    noActive(http.expectOne({ method: 'GET', url: activeRun }));
     expect(store.phase()).toBe('idle');
     store.createCombat();
     store.createCombat();
@@ -152,6 +164,50 @@ describe('CombatStore', () => {
     });
     store.enter(COMBAT_ID);
     expect(playback.log()).toEqual([]);
+  });
+
+  it('recovers an encounter started between active reads and retries only the failed read', () => {
+    store.enter(null);
+    noActive(http.expectOne(activeUrl));
+    reject(http.expectOne(activeRun), 503, 'DATABASE_UNAVAILABLE');
+    expect(store.phase()).toBe('error');
+    expect(store.canRetry()).toBe(true);
+    store.createCombat();
+    store.retry();
+    store.retry();
+    const { run, combat } = encounterFixture(1);
+    http.expectOne(activeRun).flush(run);
+    expectBlocked();
+    http.expectOne(endpoint + '/' + combat.combatId).flush({ ...combat, events: [] });
+    expect(store.phase()).toBe('ready');
+    expect(store.confirmedCombat()?.combatId).toBe(combat.combatId);
+    expect(playback.log()).toEqual([]);
+    expect(router.navigate).toHaveBeenCalledWith(['/combat'], {
+      queryParams: { id: combat.combatId },
+      replaceUrl: true,
+    });
+  });
+
+  it('uses the immutable transferred encounter only on entry and cancels its playback on route changes', () => {
+    vi.useFakeTimers();
+    const { combat } = encounterFixture(1);
+    store.enter(combat.combatId, combat);
+    expect(store.phase()).toBe('replaying');
+    expect(store.confirmedCombat()).toBe(combat);
+    expect(playback.log().length).toBeGreaterThan(0);
+    expectBlocked();
+    store.enter(COMBAT_ID, combat);
+    expect(store.phase()).toBe('loading');
+    http.expectOne(byId).flush(finishedFixture('VICTORY'));
+    vi.runAllTimers();
+    expect(store.phase()).toBe('finished');
+    expect(store.confirmedCombat()?.combatId).toBe(COMBAT_ID);
+    store.enter(combat.combatId);
+    http.expectOne(endpoint + '/' + combat.combatId).flush({ ...combat, events: [] });
+    expect(store.phase()).toBe('ready');
+    expect(playback.log()).toEqual([]);
+    expect(router.navigate).not.toHaveBeenCalled();
+    expect(combat).toEqual(encounterFixture(1).combat);
   });
 
   it('recovers the final result by id and keeps it until the replacement arrives', () => {
@@ -384,6 +440,130 @@ describe('CombatStore', () => {
     expect(request.cancelled).toBe(true);
   });
 
+  describe('abandonment', () => {
+    function submitAbandon() {
+      store.requestAbandon();
+      expect(store.confirmingAbandon()).toBe(true);
+      store.abandon();
+      expect(store.phase()).toBe('abandoning');
+      expect(store.confirmingAbandon()).toBe(false);
+      store.abandon();
+      return http.expectOne({ method: 'POST', url: abandonUrl });
+    }
+
+    it.each(['TRAINING', 'ADVENTURE'] as const)(
+      'requires confirmation and closes %s once, preserving HP, resources and the prior snapshot',
+      (type) => {
+        vi.useFakeTimers();
+        const source = type === 'TRAINING' ? combatFixture() : encounterFixture().combat;
+        const combat = { ...source, version: 7, events: [] };
+        const original = structuredClone(combat);
+        open(combat);
+        store.abandon();
+        http.expectNone(abandonUrl);
+        store.selectAbility('heal');
+        store.selectTarget('p1');
+        store.requestAbandon();
+        expect(store.confirmingAbandon()).toBe(true);
+        expect(store.canAct()).toBe(false);
+        expect(store.canConfirm()).toBe(false);
+        store.confirm();
+        store.cancel();
+        expect(store.canAct()).toBe(true);
+        expect(store.selectedAbility()).toBeNull();
+        http.expectNone((req) => req.method === 'POST');
+        const request = submitAbandon();
+        expect(request.request.body).toEqual({
+          expectedLastCombatId: COMBAT_ID,
+          expectedCombatVersion: 7,
+        });
+        expectBlocked();
+        const closed = runFixture('ABANDONED');
+        request.flush({
+          ...closed,
+          type,
+          adventureId: combat.adventureId,
+          name: combat.adventureName,
+          totalEncounters: combat.totalEncounters,
+          lastCombat: { ...closed.lastCombat, version: 8 },
+        });
+        playback.skip();
+        vi.runAllTimers();
+        expect(store.phase()).toBe('finished');
+        expect(store.confirmedCombat()).toEqual({
+          ...original,
+          version: 8,
+          status: 'ABANDONED',
+          runPhase: 'ABANDONED',
+          availableActions: [],
+          state: { ...original.state, activeCombatantId: null },
+        });
+        expect(playback.displayState()?.combatants).toEqual(original.state.combatants);
+        expect(playback.displayState()?.activeCombatantId).toBeNull();
+        expect(playback.log()).toEqual([]);
+        expect(combat).toEqual(original);
+        expectBlocked();
+      },
+    );
+
+    it('recovers the specific run and its new combat version after a competing action', () => {
+      open();
+      reject(submitAbandon(), 409, 'ADVENTURE_STATE_CONFLICT');
+      expect(store.phase()).toBe('syncing');
+      expectBlocked();
+      const current = runFixture();
+      http.expectOne({ method: 'GET', url: runUrl }).flush({
+        ...current,
+        lastCombat: { ...current.lastCombat, version: 1 },
+      });
+      expectBlocked();
+      http.expectOne(byId).flush(wizardFixture({ version: 1 }));
+      expect(store.phase()).toBe('ready');
+      expect(store.confirmedCombat()?.version).toBe(1);
+      expect(store.notice()).toContain('actualizado');
+      expect(store.confirmingAbandon()).toBe(false);
+    });
+
+    it('retries only GET for the known run after losing the abandonment response', () => {
+      open();
+      submitAbandon().error(new ProgressEvent('timeout'));
+      expect(store.notice()).toContain('pudo haber guardado');
+      reject(http.expectOne(runUrl), 503, 'DATABASE_UNAVAILABLE');
+      expect(store.phase()).toBe('error');
+      expect(store.error()).toContain('pudo haber guardado');
+      store.retry();
+      expectBlocked();
+      http.expectOne({ method: 'GET', url: runUrl }).flush(runFixture('ABANDONED'));
+      const abandoned = combatFixture({
+        status: 'ABANDONED',
+        runPhase: 'ABANDONED',
+        version: 1,
+        availableActions: [],
+      });
+      abandoned.state.activeCombatantId = null;
+      http.expectOne(byId).flush(abandoned);
+      expect(store.phase()).toBe('finished');
+      expect(store.confirmedCombat()).toEqual(abandoned);
+      expect(playback.log().every((line) => line.kind === 'info')).toBe(true);
+      expectBlocked();
+    });
+
+    it('cancels the dialog or outstanding POST on navigation to a different encounter', () => {
+      open();
+      store.requestAbandon();
+      store.enter(otherId);
+      expect(store.confirmingAbandon()).toBe(false);
+      http.expectOne(endpoint + '/' + otherId).flush(combatFixture({ combatId: otherId }));
+      const stale = submitAbandon();
+      store.enter(COMBAT_ID);
+      expect(stale.cancelled).toBe(true);
+      http.expectOne(byId).flush(combatFixture({ version: 1 }));
+      expect(() => stale.flush(runFixture('ABANDONED'))).toThrow(/cancel/);
+      expect(store.phase()).toBe('ready');
+      expect(store.confirmedCombat()?.combatId).toBe(COMBAT_ID);
+    });
+  });
+
   describe('recovery', () => {
     it.each([
       ['COMBAT_VERSION_CONFLICT', 'ACTIVE'],
@@ -419,7 +599,9 @@ describe('CombatStore', () => {
         reject(start(), 409, code);
         expect(store.phase()).toBe('syncing');
         expectBlocked();
-        http.expectOne(activeUrl).flush(combatFixture({ version: 4 }));
+        if (code === 'ACTIVE_ADVENTURE_EXISTS') http.expectOne(activeRun).flush(runFixture());
+        const url = code === 'ACTIVE_ADVENTURE_EXISTS' ? byId : activeUrl;
+        http.expectOne(url).flush(combatFixture({ version: 4 }));
         expect(store.notice()).toContain('recuperado');
         expect(store.phase()).toBe('ready');
         expect(store.confirmedCombat()?.version).toBe(4);
@@ -435,6 +617,7 @@ describe('CombatStore', () => {
       store.createCombat();
       reject(http.expectOne(endpoint), 409, 'ACTIVE_COMBAT_EXISTS');
       noActive(http.expectOne(activeUrl));
+      noActive(http.expectOne(activeRun));
       expect(store.phase()).toBe('idle');
       expect(store.confirmedCombat()).toBeNull();
       expect(router.navigate).toHaveBeenCalledWith(['/combat'], {
@@ -445,18 +628,36 @@ describe('CombatStore', () => {
       http.expectNone(endpoint);
     });
 
-    it('does not create another battle when an incompatible adventure exists', () => {
+    it('offers the existing transition instead of another battle when the run has no active combat', () => {
       reject(start(), 409, 'ACTIVE_ADVENTURE_EXISTS');
-      noActive(http.expectOne(activeUrl));
-      expect(store.phase()).toBe('error');
-      expect(store.error()).toContain('aventura en curso');
+      const run = runFixture('BETWEEN_ENCOUNTERS');
+      http.expectOne(activeRun).flush(run);
+      expect(store.phase()).toBe('between');
+      expect(store.pendingRun()).toEqual(run);
+      expect(store.confirmedCombat()).toBeNull();
       expectBlocked();
     });
 
-    it('provides guidance for an unprepared party', () => {
-      reject(start(), 409, 'PARTY_NOT_READY');
+    it.each([409, 422])('provides guidance for an unprepared party (HTTP %i)', (status) => {
+      reject(start(), status, 'PARTY_NOT_READY');
       expect(store.phase()).toBe('error');
       expect(store.error()).toContain('grupo');
+      expectBlocked();
+    });
+
+    it('locks the historical turn after another tab abandons the combat during a submission', () => {
+      open();
+      reject(heal(), 409, 'COMBAT_VERSION_CONFLICT');
+      const current = combatFixture({
+        status: 'ABANDONED',
+        runPhase: 'ABANDONED',
+        version: 1,
+        availableActions: [],
+      });
+      current.state.activeCombatantId = null;
+      http.expectOne(byId).flush(current);
+      expect(store.phase()).toBe('finished');
+      expect(store.confirmedCombat()).toEqual(current);
       expectBlocked();
     });
 
@@ -586,13 +787,15 @@ describe('CombatStore', () => {
     );
 
     it.each([true, false])(
-      'checks /active after an interrupted creation (committed %s)',
+      'checks the active run after an interrupted creation (committed %s)',
       (committed) => {
         start().error(new ProgressEvent('timeout'));
-        const read = http.expectOne({ method: 'GET', url: activeUrl });
+        const read = http.expectOne({ method: 'GET', url: activeRun });
         expectBlocked();
-        if (committed) read.flush(combatFixture());
-        else noActive(read);
+        if (committed) {
+          read.flush(runFixture());
+          http.expectOne(byId).flush(combatFixture());
+        } else noActive(read);
         expect(store.phase()).toBe(committed ? 'ready' : 'idle');
         expect(playback.log()).toEqual([]);
       },

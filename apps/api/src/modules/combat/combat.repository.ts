@@ -1,180 +1,150 @@
 import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import type { CombatSnapshot } from '@rpg/engine';
-import { z } from 'zod';
 import { PrismaService } from '../../database/prisma.service.js';
+import { isRunConflict, rethrowTransactionError } from '../adventures/run-errors.js';
 import {
-  Prisma,
-  type AdventureRunStatus,
-  type CombatStatus,
-} from '../../generated/prisma/client.js';
-
-const combatSelect = {
-  id: true,
-  adventureRunId: true,
-  status: true,
-  encounterId: true,
-  encounterIndex: true,
-  version: true,
-  snapshot: true,
-  adventureRun: {
-    select: { adventureId: true, contentVersion: true, status: true, finishedAt: true },
-  },
-} satisfies Prisma.CombatSelect;
-
-export type CombatRecord = Prisma.CombatGetPayload<{ select: typeof combatSelect }>;
-
-interface CombatWrite {
-  userId: string;
-  snapshot: CombatSnapshot;
-  status: CombatStatus;
-  runStatus: Exclude<AdventureRunStatus, 'ABANDONED'>;
-}
+  finishRun,
+  insertEncounter,
+  lockRun,
+  readRun,
+  runSelect,
+  updateCombat,
+  writeRun,
+  type CombatWrite,
+  type RunRecord,
+} from '../adventures/run-persistence.js';
 
 interface NewCombat extends CombatWrite {
   partyId: string;
+  expectedRunCount: number;
   adventureId: string;
   contentVersion: string;
   encounterId: string;
+  legacy: boolean;
 }
 
 interface CombatUpdate extends CombatWrite {
   combatId: string;
   adventureRunId: string;
+  encounterIndex: number;
   expectedVersion: number;
 }
-
-// PrismaPg identifica el índice parcial por nombre en la causa de P2002.
-const activeRunViolation = z.object({
-  modelName: z.literal('AdventureRun'),
-  driverAdapterError: z.object({
-    cause: z.object({
-      constraint: z.object({ index: z.literal('adventure_runs_one_active_per_party') }),
-    }),
-  }),
-});
 
 @Injectable()
 export class CombatRepository {
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
 
   getParty(userId: string) {
-    return this.prisma.client.party.findUnique({
-      where: { userId },
-      select: {
-        id: true,
-        characters: {
-          where: { partySlot: { not: null } },
-          orderBy: { partySlot: 'asc' },
-          select: {
-            id: true,
-            name: true,
-            classId: true,
-            partySlot: true,
-            level: true,
-            maxHp: true,
-            strength: true,
-            dexterity: true,
-            constitution: true,
-            intelligence: true,
-            wisdom: true,
-            charisma: true,
-          },
-        },
-        adventureRuns: {
-          where: { status: 'ACTIVE' },
-          select: { combats: { where: { status: 'ACTIVE' }, select: { id: true } } },
-        },
-      },
-    });
+    return this.prisma.client
+      .$transaction(
+        (tx) =>
+          tx.party.findUnique({
+            where: { userId },
+            select: {
+              id: true,
+              _count: { select: { adventureRuns: true } },
+              characters: {
+                where: { partySlot: { not: null } },
+                orderBy: { partySlot: 'asc' },
+                select: {
+                  id: true,
+                  name: true,
+                  classId: true,
+                  partySlot: true,
+                  level: true,
+                  maxHp: true,
+                  strength: true,
+                  dexterity: true,
+                  constitution: true,
+                  intelligence: true,
+                  wisdom: true,
+                  charisma: true,
+                },
+              },
+              adventureRuns: {
+                where: { status: 'ACTIVE' },
+                select: runSelect,
+              },
+            },
+          }),
+        { isolationLevel: 'RepeatableRead' },
+      )
+      .catch(rethrowTransactionError);
   }
 
-  async find(userId: string, combatId?: string): Promise<CombatRecord | null> {
-    // Prisma puede leer las relaciones con varias consultas. Todas deben ver la misma revisión.
-    return this.prisma.client.$transaction(
-      async (tx) => {
-        const combat = await tx.combat.findFirst({
-          where: {
-            adventureRun: { party: { userId } },
-            ...(combatId === undefined ? { status: 'ACTIVE' } : { id: combatId }),
-          },
-          select: combatSelect,
-        });
-        if (!combat && combatId === undefined) {
-          const party = await tx.party.findUnique({ where: { userId }, select: { id: true } });
-          if (!party) throw new NotFoundException({ code: 'PARTY_NOT_FOUND' });
-        }
-        return combat;
-      },
-      { isolationLevel: 'RepeatableRead' },
-    );
+  find(userId: string, combatId?: string): Promise<RunRecord | null> {
+    // Solo la consulta histórica de combate activo distingue la falta de grupo.
+    if (combatId === undefined)
+      return readRun(this.prisma.client, userId, { status: 'ACTIVE' }, true);
+    return readRun(this.prisma.client, userId, { combats: { some: { id: combatId } } });
   }
 
-  async create(input: NewCombat) {
+  async create(input: NewCombat): Promise<RunRecord> {
+    const { userId, partyId, adventureId, contentVersion } = input;
     try {
-      return await this.prisma.client.$transaction(async (tx) => {
-        const startedAt = new Date();
+      const saved = await writeRun(this.prisma.client, async (tx) => {
+        const locked = await tx.$queryRaw<{ id: string }[]>`
+          SELECT id FROM parties WHERE id = ${partyId}::uuid AND user_id = ${userId}::uuid
+          FOR UPDATE
+        `;
+        if (!locked.length) throw new NotFoundException({ code: 'PARTY_NOT_FOUND' });
+        // Una derrota inmediata ya no figura en el índice de aventuras activas.
+        // Tras esperar al otro inicio, su intento sí cuenta en el historial del grupo.
+        const currentCount = await tx.adventureRun.count({ where: { partyId } });
+        if (currentCount !== input.expectedRunCount) return null;
+
         const run = await tx.adventureRun.create({
           data: {
-            party: { connect: { id: input.partyId, userId: input.userId } },
-            adventureId: input.adventureId,
-            contentVersion: input.contentVersion,
-            status: input.runStatus,
-            startedAt,
-            finishedAt: input.runStatus === 'ACTIVE' ? null : startedAt,
+            party: { connect: { id: partyId, userId } },
+            adventureId,
+            contentVersion,
+            status: 'ACTIVE',
+          },
+          select: { id: true, startedAt: true },
+        });
+        return insertEncounter(
+          tx,
+          { ...input, adventureRunId: run.id, encounterIndex: 0 },
+          run.startedAt,
+        );
+      });
+      if (saved) return saved;
+    } catch (error) {
+      if (!isRunConflict(error, 'AdventureRun')) throw error;
+    }
+    // Siempre fuera de la transacción, incluso si el índice único provocó un rollback.
+    if (input.legacy) {
+      const active = await this.prisma.client.combat
+        .findFirst({
+          where: {
+            status: 'ACTIVE',
+            adventureRun: { status: 'ACTIVE', partyId, party: { userId } },
           },
           select: { id: true },
-        });
-        const combat = await tx.combat.create({
-          data: {
-            adventureRunId: run.id,
-            encounterId: input.encounterId,
-            encounterIndex: 0,
-            status: input.status,
-            snapshot: input.snapshot,
-            version: 0,
-          },
-          select: { id: true, version: true },
-        });
-        return { combatId: combat.id, adventureRunId: run.id, version: combat.version };
-      });
-    } catch (error) {
-      if (
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === 'P2002' &&
-        activeRunViolation.safeParse(error.meta).success
-      ) {
-        throw new ConflictException({ code: 'ACTIVE_COMBAT_EXISTS' });
-      }
-      throw error;
+        })
+        .catch(rethrowTransactionError);
+      if (active) throw new ConflictException({ code: 'ACTIVE_COMBAT_EXISTS' });
     }
+    throw new ConflictException({ code: 'ACTIVE_ADVENTURE_EXISTS' });
   }
 
-  async save(input: CombatUpdate): Promise<void> {
-    await this.prisma.client.$transaction(async (tx) => {
-      const activeRun = {
-        id: input.adventureRunId,
-        party: { userId: input.userId },
+  save(input: CombatUpdate): Promise<void> {
+    return writeRun(this.prisma.client, async (tx) => {
+      const expected = {
+        id: input.combatId,
+        encounterIndex: input.encounterIndex,
+        version: input.expectedVersion,
         status: 'ACTIVE',
-      } satisfies Prisma.AdventureRunWhereInput;
-      const combat = await tx.combat.updateMany({
-        where: {
-          id: input.combatId,
-          version: input.expectedVersion,
-          status: 'ACTIVE',
-          adventureRunId: input.adventureRunId,
-          adventureRun: activeRun,
-        },
-        data: { snapshot: input.snapshot, status: input.status, version: { increment: 1 } },
-      });
-      if (combat.count !== 1) throw new ConflictException({ code: 'COMBAT_VERSION_CONFLICT' });
-
-      if (input.runStatus !== 'ACTIVE') {
-        const run = await tx.adventureRun.updateMany({
-          where: activeRun,
-          data: { status: input.runStatus, finishedAt: new Date() },
-        });
-        if (run.count !== 1) throw new ConflictException({ code: 'COMBAT_VERSION_CONFLICT' });
-      }
+      } as const;
+      const code = 'COMBAT_VERSION_CONFLICT';
+      const startedAt = await lockRun(tx, input, expected, code);
+      await updateCombat(
+        tx,
+        input,
+        expected,
+        { status: input.status, snapshot: input.snapshot },
+        code,
+      );
+      await finishRun(tx, input, input.runStatus, startedAt, code);
     });
   }
 }

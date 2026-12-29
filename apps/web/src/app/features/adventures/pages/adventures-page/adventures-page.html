@@ -1,0 +1,60 @@
+<main>
+  @let phase = store.phase();
+  @let run = store.run();
+  <nav aria-label="Navegación de aventuras">
+    <a routerLink="/party">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><use href="combat/icons.svg#arrow" /></svg>
+      Volver al grupo
+    </a>
+    <p role="status" [class.sr-only]="!!run">{{ activity() }}</p>
+  </nav>
+
+  <header>
+    <h1
+      #heading
+      tabindex="-1"
+      [attr.aria-describedby]="run?.operations.includes('VIEW_RESULT') ? 'outcome' : null"
+    >
+      {{ run?.name ?? 'Aventuras' }}
+    </h1>
+  </header>
+
+  @if (store.notice(); as notice) {
+    <p class="notice" role="status">{{ notice }}</p>
+  }
+  @if (store.error(); as error) {
+    <div class="notice failure">
+      <p role="alert">{{ error }}</p>
+      @if (store.canRetry()) {
+        <button type="button" class="secondary" (click)="store.retry()">Reintentar conexión</button>
+      }
+      @if (phase === 'error' && route.snapshot.queryParamMap.has('run')) {
+        <a routerLink="/adventures">Consultar aventuras</a>
+      }
+    </div>
+  }
+
+  @if (run) {
+    @if (run.runPhase === 'IN_COMBAT' || run.runPhase === 'BETWEEN_ENCOUNTERS') {
+      <app-adventure-stage
+        [run]="run"
+        [ready]="phase === 'run'"
+        [activity]="activity()"
+        (continueRun)="store.continue()"
+        (abandon)="store.requestAbandon()"
+      />
+    } @else {
+      <app-adventure-result [run]="run" />
+    }
+  } @else if (phase === 'catalog' || phase === 'starting' || store.catalog().length) {
+    <app-adventure-catalog
+      [adventures]="store.catalog()"
+      [canStart]="store.canStart()"
+      [startingId]="store.startingId()"
+      (start)="store.start($event)"
+    />
+  }
+  @if (store.abandonPending()) {
+    <app-abandon-confirmation (cancelled)="store.cancel()" (confirmed)="store.confirmAbandon()" />
+  }
+</main>

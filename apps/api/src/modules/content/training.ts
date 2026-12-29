@@ -11,23 +11,44 @@ export type CombatProfile = Pick<
 type EnemyDefinition = CombatProfile &
   Pick<CombatantInput, 'name' | 'level' | 'maxHp' | 'attributes'>;
 
-export interface CombatContent {
+export interface EncounterDefinition {
+  id: string;
+  name: string;
+  enemyIds: readonly string[];
+}
+
+interface AdventureContent {
   adventureId: string;
   contentVersion: string;
-  encounter: { id: string; name: string; enemyIds: string[] };
   abilities: CombatContext['abilities'];
   classes: Readonly<Record<string, CombatProfile>>;
   enemies: Readonly<Record<string, EnemyDefinition>>;
 }
 
-export const trainingGround: CombatContent = {
+export interface CombatContent extends AdventureContent {
+  encounter: EncounterDefinition;
+}
+
+export interface AdventureDefinition extends AdventureContent {
+  name: string;
+  description: string;
+  type: 'TRAINING' | 'ADVENTURE';
+  encounters: readonly EncounterDefinition[];
+}
+
+const patrol: EncounterDefinition = {
+  id: 'goblin-patrol',
+  name: 'Patrulla de goblins',
+  enemyIds: ['goblin', 'goblin'],
+};
+
+export const trainingGround: AdventureDefinition = {
   adventureId: 'training-ground',
   contentVersion: '1.0.0',
-  encounter: {
-    id: 'goblin-patrol',
-    name: 'Patrulla de goblins',
-    enemyIds: ['goblin', 'goblin'],
-  },
+  type: 'TRAINING',
+  name: 'Campo de entrenamiento',
+  description: 'Practica las habilidades de tu grupo en un combate contra dos goblins.',
+  encounters: [patrol],
   abilities,
   classes: {
     fighter: {
@@ -66,6 +87,35 @@ export const trainingGround: CombatContent = {
       abilities: ['bite'],
       savingThrowProficiencies: [],
       resourceLimits: {},
+    },
+  },
+};
+
+export const goblinHideout: AdventureDefinition = {
+  adventureId: 'goblin-hideout',
+  contentVersion: '1.0.0',
+  type: 'ADVENTURE',
+  name: 'La guarida de los goblins',
+  description:
+    'Supera la patrulla y derrota al jefe de la guarida. Conserva fuerzas para el segundo combate.',
+  encounters: [
+    patrol,
+    {
+      id: 'goblin-chief',
+      name: 'El jefe de la guarida',
+      enemyIds: ['goblin-chief', 'goblin'],
+    },
+  ],
+  abilities,
+  classes: trainingGround.classes,
+  enemies: {
+    ...trainingGround.enemies,
+    'goblin-chief': {
+      ...trainingGround.enemies['goblin'],
+      name: 'Jefe goblin',
+      maxHp: 14,
+      armorClass: 14,
+      attributes: { ...trainingGround.enemies['goblin'].attributes, strength: 14 },
     },
   },
 };

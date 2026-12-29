@@ -1,6 +1,6 @@
 # Combate en Angular
 
-El Hito 6 permite jugar el encuentro **Patrulla de goblins** desde [`/combat`](http://localhost:4200/combat). El servidor resuelve una decisión completa, incluidos los turnos automáticos, y guarda el resultado antes de responder. Angular puede dedicar varios segundos a contar lo sucedido. Si cierras la pestaña en mitad de la animación, la partida ya está en el punto que confirmó el servidor.
+Puedes jugar el entrenamiento y los encuentros de la [guarida](adventure-flow.md) desde [`/combat`](http://localhost:4200/combat). El servidor resuelve una decisión completa, incluidos los turnos automáticos, y guarda el resultado antes de responder. Angular puede dedicar varios segundos a contar lo sucedido. Si cierras la pestaña en mitad de la animación, la partida ya está en el punto que confirmó el servidor.
 
 ## Jugar un entrenamiento
 
@@ -58,7 +58,7 @@ La [fase del motor](combat-engine.md#máquina-de-estados) que cruza HTTP solo pu
 ```mermaid
 stateDiagram-v2
     [*] --> loading
-    loading --> idle: GET activo 204
+    loading --> idle: Sin combate ni aventura activos
     loading --> ready: GET activo o por ID
     loading --> finished: GET por ID terminado
     loading --> error: enlace o lectura fallidos
@@ -84,16 +84,22 @@ Al cambiar a otro identificador comienza una nueva carga desde cualquier fase. E
 
 ## Creación, enlaces y F5
 
-| Entrada u operación     | Petición                              | Consecuencia                                                                                                                                             |
-| ----------------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/combat`               | `GET /api/combats/active`             | Un 204 sin cuerpo abre el campo de entrenamiento. Un 200 carga directamente la partida y añade su ID a la URL.                                           |
-| `/combat?id=<combatId>` | `GET /api/combats/:combatId`          | Se valida el UUID antes de consultar. Una partida terminada conserva su desenlace. Un enlace inválido o sin acceso ofrece volver a `/combat` o `/party`. |
-| Iniciar o repetir       | `POST /api/combats` con `{}`          | El 201 aporta la primera decisión o el resultado y los hechos de apertura. Se mantiene el resultado anterior mientras llega la nueva respuesta.          |
-| Jugar                   | `POST /api/combats/:combatId/actions` | El 200 confirma una revisión con toda la resolución automática hasta el siguiente punto estable.                                                         |
+| Entrada u operación     | Petición                              | Consecuencia                                                                                                                                                                                    |
+| ----------------------- | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/combat`               | `GET /api/combats/active`             | Un 204 lleva a consultar la aventura activa. Entre encuentros se ofrece volver a ella. Sin intento activo se ofrece entrenamiento. Un 200 carga directamente la partida y añade su ID a la URL. |
+| `/combat?id=<combatId>` | `GET /api/combats/:combatId`          | Se valida el UUID antes de consultar. Una partida terminada conserva su desenlace. Un enlace inválido o sin acceso ofrece volver a `/combat` o `/party`.                                        |
+| Iniciar o repetir       | `POST /api/combats` con `{}`          | El 201 aporta la primera decisión o el resultado y los hechos de apertura. Se mantiene el resultado anterior mientras llega la nueva respuesta.                                                 |
+| Jugar                   | `POST /api/combats/:combatId/actions` | El 200 confirma una revisión con toda la resolución automática hasta el siguiente punto estable.                                                                                                |
 
 El store registra el nuevo ID antes de llamar a `Router.navigate` con `replaceUrl: true`. Cuando la misma instancia de página vuelve a observar ese valor, lo reconoce y evita otra consulta. El historial conserva una sola entrada para esa sustitución. Si el usuario navega a un ID distinto, la página puede reutilizarse. El store cancela las suscripciones pendientes, invalida la reproducción y limpia selección, escena y registro.
 
 Ambos GET devuelven `events: []`. F5 lee directamente la revisión persistida, incluso si se interrumpió la reproducción después de recibir el POST. Los cambios de vida y recursos permanecen. La velocidad y el historial de tiradas solo viven en la página. El navegador no guarda el combate en almacenamiento local.
+
+### Entrada desde aventuras y salida del encuentro
+
+Tras iniciar o continuar desde `/adventures` la respuesta llega por [`NavigationExtras.info`](adventure-flow.md#interfaz-y-recuperación). El combate abre con sus eventos de iniciativa sin un segundo GET. La interfaz espera a terminar u omitir la reproducción antes de mostrar el desenlace. La primera victoria de la guarida enlaza a la transición manual y la última al resultado. Consultar un encuentro anterior nunca permite repetir la continuación.
+
+El botón **Abandonar aventura** abre un diálogo con foco en **Seguir jugando**. Escape cancela. La confirmación envía el último ID y revisión confirmados. Un combate `ABANDONED` permanece terminal aunque su snapshot conserve una decisión pendiente. La ilustración del jefe usa `source.enemyId` y conserva el goblin original para la patrulla.
 
 ## Cómo se construye una decisión
 
@@ -259,8 +265,8 @@ El [tratamiento de errores](../apps/web/src/app/features/combat/state/combat-err
 | Situación                                                                      | Respuesta de la página                                                                                                                                                             |
 | ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 409 `COMBAT_VERSION_CONFLICT` o `COMBAT_ALREADY_FINISHED`                      | GET por ID y sincronización. La siguiente acción exige una nueva decisión.                                                                                                         |
-| 409 `ACTIVE_COMBAT_EXISTS` o `ACTIVE_ADVENTURE_EXISTS`                         | Consultar `/active` una vez. Si devuelve 204, se permite iniciar expresamente en el primer caso. En el segundo se informa de una aventura incompatible.                            |
-| 409 `PARTY_NOT_READY`                                                          | Informar del problema y ofrecer volver al grupo.                                                                                                                                   |
+| 409 `ACTIVE_COMBAT_EXISTS` o `ACTIVE_ADVENTURE_EXISTS`                         | Consultar el recurso activo y facilitar el acceso al intento entre encuentros.                                                                                                     |
+| 422 `PARTY_NOT_READY`                                                          | Informar del problema y ofrecer volver al grupo.                                                                                                                                   |
 | 422 por objetivo, habilidad, acciones o recursos                               | Volver a `ready` con la última revisión y sin selección. Conservar HP y recursos. Ofrecer elección alternativa o actualización mediante GET.                                       |
 | 400                                                                            | Distinguir enlace inválido de petición incorrecta. Para una petición mal formada se puede volver a consultar el combate.                                                           |
 | 403 y 404                                                                      | Informar del acceso de desarrollo deshabilitado, del usuario o grupo ausentes o del combate inaccesible. Un combate ajeno recibe el mismo mensaje que uno inexistente.             |
@@ -300,4 +306,4 @@ Para verificar la integración, usa un entorno de desarrollo aislado. Abre la mi
 
 El entrenamiento actual tiene un encuentro y comparte el usuario de desarrollo entre clientes. El último estado se recupera desde PostgreSQL. Reconstruir un historial completo después de F5 requeriría persistir los acontecimientos. Los estados exactos anteriores a la apertura, las variaciones intermedias de CA y las duraciones paso a paso requerirían datos adicionales en el contrato.
 
-Las categorías de objetivo admiten habilidades nuevas con los mismos tipos de coste y alcance. El catálogo actual carece de una habilidad `SELF`, por lo que su recorrido se prueba con datos tipados. Las aventuras con varios encuentros, las recompensas y la progresión pertenecen a hitos posteriores. El entrenamiento conserva los personajes y el oro del grupo.
+Las categorías de objetivo admiten habilidades nuevas con los mismos tipos de coste y alcance. El catálogo actual carece de una habilidad `SELF`, por lo que su recorrido se prueba con datos tipados. Las recompensas y la progresión pertenecen a hitos posteriores. El entrenamiento conserva los personajes y el oro del grupo.

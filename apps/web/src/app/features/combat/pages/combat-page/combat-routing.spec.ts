@@ -4,6 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { routes } from '../../../../app.routes';
+import { runFixture } from '../../../adventures/testing/adventure.fixture';
 import { partyFixture } from '../../../party/testing/party.fixture';
 import { CombatPlaybackService } from '../../playback/combat-playback.service';
 import { CombatStore } from '../../state/combat.store';
@@ -16,6 +17,7 @@ import {
 import { CombatPage } from './combat-page';
 
 const active = '/api/combats/active';
+const activeRun = '/api/adventure-runs/active';
 const combatUrl = '/combat?id=' + COMBAT_ID;
 const combatApi = '/api/combats/' + COMBAT_ID;
 const nextId = '93b1a666-cc73-441c-954b-f2c627adec40';
@@ -74,11 +76,13 @@ describe('Combat routing', () => {
     return { component, store, playback };
   }
 
-  it('keeps /combat unchanged after a 204 and replaces it on explicit creation', async () => {
+  it('keeps /combat unchanged after both 204s and replaces it on explicit creation', async () => {
     await harness.navigateByUrl('/combat', CombatPage);
     const { store, page } = context();
     expect(store.phase()).toBe('loading');
     http.expectOne(active).flush(null, { status: 204, statusText: 'No Content' });
+    expect(store.phase()).toBe('loading');
+    http.expectOne(activeRun).flush(null, { status: 204, statusText: 'No Content' });
     harness.detectChanges();
     expect(router.url).toBe('/combat');
     expect(store.phase()).toBe('idle');
@@ -91,6 +95,26 @@ describe('Combat routing', () => {
     http.expectOne({ method: 'POST', url: '/api/combats' }).flush(combatFixture());
     await expectReplacement(COMBAT_ID);
     expect(store.phase()).toBe('ready');
+  });
+
+  it('links to the transition without starting a training while a run is between encounters', async () => {
+    await harness.navigateByUrl('/combat', CombatPage);
+    const { store, page } = context();
+    const run = runFixture('BETWEEN_ENCOUNTERS');
+    http.expectOne(active).flush(null, { status: 204, statusText: 'No Content' });
+    harness.detectChanges();
+    expect(page.querySelector('.training')).toBeNull();
+    http.expectOne(activeRun).flush(run);
+    harness.detectChanges();
+    expect(store.phase()).toBe('between');
+    expect(page.textContent).toContain(run.lastCombat.name);
+    expect(page.textContent).toContain(run.name);
+    expect(page.textContent).not.toContain('Iniciar combate');
+    const access = page.querySelector('.training a');
+    expect(access?.textContent).toContain('Continuar aventura');
+    expect(access?.getAttribute('href')).toBe('/adventures?run=' + run.id);
+    expect(router.url).toBe('/combat');
+    http.expectNone((req) => req.method === 'POST');
   });
 
   it('reads /active once and keeps the page instance when the id is supplied by the server', async () => {

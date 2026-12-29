@@ -1,0 +1,62 @@
+@let attempt = run();
+@let between = attempt.runPhase === 'BETWEEN_ENCOUNTERS';
+<section aria-labelledby="encounter">
+  <header>
+    <div>
+      <p class="small-caps">
+        Encuentro {{ attempt.lastCombat.encounterIndex + 1 }} de {{ attempt.totalEncounters }}
+      </p>
+      <h2 id="encounter">{{ attempt.lastCombat.name }}</h2>
+      <p class="detail">
+        <svg aria-hidden="true" viewBox="0 0 24 24">
+          <use [attr.href]="between ? 'combat/icons.svg#flag' : 'combat/icons.svg#swords'" />
+        </svg>
+        {{ between ? 'Encuentro superado' : 'En combate' }}
+      </p>
+    </div>
+    @if (between && attempt.nextEncounter; as next) {
+      <div class="next">
+        <p class="small-caps">Próximo encuentro</p>
+        <h2>{{ next.name }}</h2>
+      </div>
+    }
+  </header>
+  <div
+    class="progress"
+    role="progressbar"
+    aria-label="Encuentros superados"
+    aria-valuemin="0"
+    [attr.aria-valuenow]="attempt.completedEncounters"
+    [attr.aria-valuemax]="attempt.totalEncounters"
+  >
+    <span [style.width.%]="(100 * attempt.completedEncounters) / attempt.totalEncounters"></span>
+  </div>
+  <app-adventure-party [party]="attempt.party" />
+  <footer>
+    @if (activity()) {
+      <p class="pending" aria-hidden="true">{{ activity() }}</p>
+    }
+    @if (attempt.operations.includes('RESUME_COMBAT') && attempt.activeCombatId) {
+      <a
+        class="primary"
+        [routerLink]="ready() ? '/combat' : null"
+        [queryParams]="{ id: attempt.activeCombatId }"
+        [attr.aria-disabled]="ready() ? null : true"
+      >
+        <svg aria-hidden="true" viewBox="0 0 24 24"><use href="combat/icons.svg#swords" /></svg>
+        Reanudar combate
+      </a>
+    }
+    @if (attempt.operations.includes('CONTINUE')) {
+      <button type="button" class="primary" (click)="continueRun.emit()" [disabled]="!ready()">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><use href="combat/icons.svg#flag" /></svg>
+        Continuar aventura
+      </button>
+    }
+    @if (attempt.operations.includes('ABANDON')) {
+      <button type="button" class="secondary" (click)="abandon.emit()" [disabled]="!ready()">
+        Abandonar aventura
+      </button>
+    }
+  </footer>
+</section>

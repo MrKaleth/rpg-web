@@ -85,6 +85,10 @@ El cuerpo de error contiene únicamente el código estable `code`. Angular puede
 | 500  | `INTERNAL_SERVER_ERROR` | El servidor encontró un error inesperado.                     |
 | 503  | `DATABASE_UNAVAILABLE`  | La API detectó que la base de datos no está disponible.       |
 
+## Aventuras
+
+Consulta la [tabla REST y los ejemplos de intentos](adventure-flow.md#contrato-http). `GET /api/adventures` ofrece el entrenamiento y la guarida. `GET /api/adventure-runs/active` resuelve el intento actual, incluso si acaba de terminar un encuentro intermedio. `GET /api/adventure-runs/:runId` también recupera resultados. Para comenzar se envía `adventureId` por POST a `/api/adventure-runs`. Para continuar o abandonar se envían `expectedLastCombatId` y `expectedCombatVersion` por POST a `/api/adventure-runs/:runId/continue` o `/api/adventure-runs/:runId/abandon`. Un conflicto de revisión o fase devuelve 409 `ADVENTURE_STATE_CONFLICT`.
+
 ## Combates de entrenamiento
 
 Estas rutas comparten la identidad provisional de `GET /api/party`. Todos los clientes del mismo servidor de desarrollo pueden tomar decisiones por el mismo grupo. El servidor selecciona usuario, grupo, aventura y actor. Las rutas rechazan parámetros de consulta, cuerpos en los GET y campos adicionales en los POST. Envía los cuerpos como `application/json`.
@@ -98,7 +102,7 @@ Estas rutas comparten la identidad provisional de `GET /api/party`. Todos los cl
 
 ### Cómo interpretar la respuesta
 
-El [DTO común](../apps/api/src/modules/combat/dto/combat-response.dto.ts) presenta `combatId`, `adventureRunId`, `version`, `status`, `encounter`, `state`, `availableActions` y `events`. Guarda la última respuesta correcta para decidir sobre su versión. Los ejemplos de abajo son **extractos de una misma partida real** con una copia temporal del grupo inicial. Los comandos de PowerShell obtienen sus propios identificadores.
+El [DTO común](../apps/api/src/modules/combat/dto/combat-response.dto.ts) presenta `combatId`, `adventureRunId`, `version`, `status`, `encounter`, `state`, `availableActions` y `events`. También incluye `adventureId`, `adventureName`, `adventureType`, `encounterIndex`, `totalEncounters`, `runPhase` e `isLastCombat`. El estado relacional `ABANDONED` es terminal aunque el snapshot conserve su fase de decisión. Guarda la última respuesta correcta para decidir sobre su versión. Los ejemplos de abajo son **extractos de una misma partida real** con una copia temporal del grupo inicial. Los comandos de PowerShell obtienen sus propios identificadores.
 
 - `state.initiativeOrder` contiene los identificadores locales en orden de turno. `turnIndex` empieza en 0. `activeCombatantId` identifica al personaje que espera una orden y vale `null` al terminar.
 - `state.combatants` es un diccionario por identificador local. Cada entrada aporta `id`, `name`, `side`, `source` con tipo y clase o enemigo, `level`, `initiative`, `currentHp`, `maxHp`, `effectiveArmorClass`, `resources` y `effects`. Los caídos permanecen en el orden de iniciativa.
@@ -296,7 +300,8 @@ Para pasar el turno, la intención mínima sobre esa revisión sería `{ "expect
 | 400  | `INVALID_REQUEST`, `INVALID_COMBAT_ID`                                                                                             | Corrige los campos, el JSON o el UUID.                                                      |
 | 403  | `DEV_ACCESS_DISABLED`                                                                                                              | La API requiere el entorno de desarrollo.                                                   |
 | 404  | `DEV_USER_NOT_FOUND`, `PARTY_NOT_FOUND`, `COMBAT_NOT_FOUND`                                                                        | Falta el recurso o el combate queda fuera del usuario actual.                               |
-| 409  | `ACTIVE_COMBAT_EXISTS`, `ACTIVE_ADVENTURE_EXISTS`, `PARTY_NOT_READY`                                                               | Consulta el combate activo o comprueba los participantes.                                   |
+| 409  | `ACTIVE_COMBAT_EXISTS`, `ACTIVE_ADVENTURE_EXISTS`                                                                                  | Consulta el combate o el intento activo.                                                    |
+| 422  | `PARTY_NOT_READY`                                                                                                                  | Revisa la composición del grupo.                                                            |
 | 409  | `COMBAT_VERSION_CONFLICT`, `COMBAT_ALREADY_FINISHED`                                                                               | Vuelve a leer el combate por ID. Descarta la orden anterior y decide sobre el nuevo estado. |
 | 422  | `UNKNOWN_ABILITY`, `ABILITY_NOT_KNOWN`, `INVALID_TARGET`, `INVALID_TARGET_COUNT`, `INSUFFICIENT_ACTIONS`, `INSUFFICIENT_RESOURCES` | La forma es válida pero la intención es ilegal. Consulta las opciones del turno.            |
 | 500  | `INVALID_COMBAT_SNAPSHOT`, `UNSUPPORTED_SNAPSHOT_VERSION`, `CONTENT_VERSION_NOT_FOUND`, `CONTENT_NOT_FOUND`                        | Revisa la coherencia de los datos y el catálogo. Se conserva el documento guardado.         |
@@ -307,12 +312,14 @@ Si otra petición ha confirmado una acción sobre la misma revisión, se recibe 
 
 ### Jugar desde PowerShell
 
-Arranca `npm run dev` en la raíz y ejecuta estos bloques en otra ventana de PowerShell. El primer bloque recupera la partida si existe y crea un entrenamiento si recibe 204. Las acciones modifican el combate de desarrollo.
+Arranca `npm run dev` en la raíz y ejecuta estos bloques en otra ventana de PowerShell. El primer bloque recupera la partida si existe y crea un entrenamiento si no hay intento activo. Las acciones modifican el combate de desarrollo.
 
 ```powershell
 $base = 'http://127.0.0.1:3000/api/combats'
 $combat = Invoke-RestMethod -Uri "$base/active"
 if (-not $combat) {
+    $run = Invoke-RestMethod -Uri 'http://127.0.0.1:3000/api/adventure-runs/active'
+    if ($run) { throw 'Hay un intento activo. Continúa desde /adventures.' }
     $combat = Invoke-RestMethod -Method Post -Uri $base -ContentType 'application/json' -Body '{}'
 }
 $url = "$base/$($combat.combatId)"

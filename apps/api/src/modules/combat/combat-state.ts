@@ -1,9 +1,5 @@
-import {
-  ConflictException,
-  InternalServerErrorException,
-  Logger,
-  UnprocessableEntityException,
-} from '@nestjs/common';
+import { isDeepStrictEqual } from 'node:util';
+import { InternalServerErrorException, Logger, UnprocessableEntityException } from '@nestjs/common';
 import {
   advanceCombat,
   combatSnapshotSchema,
@@ -12,23 +8,24 @@ import {
   type CombatResult,
   type CombatSnapshot,
 } from '@rpg/engine';
+import type { CombatStatus } from '../../generated/prisma/client.js';
 import type { CombatContent } from '../content/content.service.js';
-import type { CombatRecord } from './combat.repository.js';
 
-// En el entrenamiento solo hay un encuentro. La progresión entre encuentros sustituirá esta decisión.
-export function trainingStatus(snapshot: CombatSnapshot) {
-  const status = snapshot.outcome ?? 'ACTIVE';
-  const runStatus = { ACTIVE: 'ACTIVE', VICTORY: 'COMPLETED', DEFEAT: 'FAILED' } as const;
-  return { status, runStatus: runStatus[status] } as const;
-}
-
-function invalidSnapshot(id: string, reason: string, code = 'INVALID_COMBAT_SNAPSHOT'): never {
+export function invalidSnapshot(
+  id: string,
+  reason: string,
+  code = 'INVALID_COMBAT_SNAPSHOT',
+): never {
   Logger.error(`Combat ${id} rejected (${code}): ${reason}`, 'CombatService');
   throw new InternalServerErrorException({ code });
 }
 
-export function readSnapshot(record: CombatRecord): CombatSnapshot {
-  const { snapshot, id, adventureRun } = record;
+export function readSnapshot(record: {
+  id: string;
+  snapshot: unknown;
+  status: CombatStatus;
+}): CombatSnapshot {
+  const { snapshot, id, status } = record;
   const parsed = combatSnapshotSchema.safeParse(snapshot);
   if (!parsed.success) {
     if (
@@ -47,14 +44,10 @@ export function readSnapshot(record: CombatRecord): CombatSnapshot {
     const issue = parsed.error.issues[0];
     invalidSnapshot(id, `${issue.code} at ${issue.path.join('.') || 'root'}`);
   }
-  const { status, runStatus } = trainingStatus(parsed.data);
-  if (
-    record.status !== status ||
-    adventureRun.status !== runStatus ||
-    (adventureRun.finishedAt === null) !== (runStatus === 'ACTIVE') ||
-    record.encounterIndex !== 0
-  ) {
-    invalidSnapshot(id, 'Inconsistent combat, encounter or adventure status');
+  // El abandono cambia la columna relacional y conserva el último punto de decisión.
+  const expected = status === 'ABANDONED' ? 'ACTIVE' : status;
+  if ((parsed.data.outcome ?? 'ACTIVE') !== expected) {
+    invalidSnapshot(id, 'Combat status does not match the stored state');
   }
   return parsed.data;
 }
@@ -64,16 +57,54 @@ export function checkReferences(
   snapshot: CombatSnapshot,
   content: CombatContent,
 ): void {
-  for (const actor of Object.values(snapshot.combatants)) {
+  const enemyIds = content.encounter.enemyIds;
+  const actors = Object.values(snapshot.combatants);
+  if (actors.filter((actor) => actor.side === 'ENEMY').length !== enemyIds.length) {
+    invalidSnapshot(id, 'Unexpected number of enemies');
+  }
+  for (const [index, enemyId] of enemyIds.entries()) {
+    const enemy = snapshot.combatants[`e${index + 1}`];
+    const definition = content.enemies[enemyId];
+    if (
+      enemy?.source.type !== 'ENEMY' ||
+      enemy.source.enemyId !== enemyId ||
+      enemy.maxHp !== definition.maxHp ||
+      enemy.level !== definition.level ||
+      !isDeepStrictEqual(enemy.attributes, definition.attributes)
+    ) {
+      invalidSnapshot(id, 'Enemy does not match the encounter');
+    }
+  }
+  for (const actor of actors) {
     const { source } = actor;
     const profiles = source.type === 'CHARACTER' ? content.classes : content.enemies;
     const key = source.type === 'CHARACTER' ? source.classId : source.enemyId;
+    if (!Object.hasOwn(profiles, key)) invalidSnapshot(id, 'Unknown participant profile');
+    const profile = profiles[key];
+    const limits = Object.fromEntries(
+      Object.entries(actor.resources).map(([resourceId, resource]) => [resourceId, resource.max]),
+    );
     if (
-      !Object.hasOwn(profiles, key) ||
-      actor.abilities.length !== profiles[key].abilities.length ||
-      actor.abilities.some((ability, index) => ability !== profiles[key].abilities[index])
+      actor.armorClass !== profile.armorClass ||
+      !isDeepStrictEqual(actor.abilities, profile.abilities) ||
+      !isDeepStrictEqual(actor.savingThrowProficiencies, profile.savingThrowProficiencies) ||
+      !isDeepStrictEqual(limits, profile.resourceLimits)
     ) {
-      invalidSnapshot(id, 'Unknown participant profile or ability');
+      invalidSnapshot(id, 'Inconsistent participant profile');
+    }
+    for (const effect of actor.effects) {
+      const ability = content.abilities[effect.abilityId];
+      if (
+        !Object.hasOwn(content.abilities, effect.abilityId) ||
+        !ability.effects.some(
+          (item) =>
+            item.type === 'STAT_MODIFIER' &&
+            item.stat === effect.stat &&
+            item.value === effect.value &&
+            item.durationTurns >= effect.remainingTurns,
+        )
+      )
+        invalidSnapshot(id, 'Inconsistent active effect');
     }
   }
 }
@@ -89,7 +120,8 @@ const illegalDecisions: readonly CombatErrorCode[] = [
 
 function engineFailure(code: string, cause?: unknown): never {
   Logger.error(`Combat engine failed (${code})`, 'CombatService');
-  throw new InternalServerErrorException({ code: 'COMBAT_ENGINE_ERROR' }, { cause });
+  const publicCode = code === 'MAX_ADVANCE_STEPS_EXCEEDED' ? code : 'COMBAT_ENGINE_ERROR';
+  throw new InternalServerErrorException({ code: publicCode }, { cause });
 }
 
 function run(operation: () => CombatResult): CombatResult {
@@ -113,7 +145,7 @@ export function resolveTurn(
       throw new UnprocessableEntityException({ code });
     if (code === 'INVALID_COMBAT_STATE') {
       if (combatId) invalidSnapshot(combatId, 'Engine rejected stored state');
-      throw new ConflictException({ code: 'PARTY_NOT_READY' });
+      throw new UnprocessableEntityException({ code: 'PARTY_NOT_READY' });
     }
     engineFailure(code);
   }

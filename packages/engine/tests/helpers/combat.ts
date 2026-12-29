@@ -11,6 +11,14 @@ import {
 import { abilities as fixtures } from '../fixtures/combat.js';
 import { SequenceDiceRoller } from './sequence-dice-roller.js';
 
+export function deepFreeze<T>(value: T): T {
+  if (typeof value === 'object' && value !== null) {
+    for (const child of Object.values(value)) deepFreeze(child);
+    Object.freeze(value);
+  }
+  return value;
+}
+
 export function unwrap(result: CombatResult) {
   if (!result.ok) throw new Error(result.error.code);
   return result;

@@ -1,42 +1,71 @@
-header,
-.title p,
+.round,
 div[role] {
   display: flex;
   align-items: center;
 }
 header {
-  justify-content: space-between;
-  gap: 0.45rem;
-  padding: 0.92rem 0;
-}
-.title {
+  display: grid;
+  grid-template-columns: 15.5rem 1fr 15.5rem;
+  grid-template-areas:
+    'party adventure speed'
+    'party heading speed'
+    'retire heading speed'
+    'retire round speed';
+  column-gap: 0.45rem;
+  align-items: center;
   text-align: center;
-  flex: 1;
+  padding: 0.68rem 0;
 }
 a {
-  width: 14rem;
-  justify-content: start;
+  grid-area: party;
+  justify-self: start;
+}
+.retire {
+  grid-area: retire;
+  justify-self: start;
+  color: #eab9ac;
+  padding: 0;
+}
+.retire:hover {
+  background: none;
+  text-decoration: underline;
+  text-underline-offset: 0.25rem;
+}
+.adventure {
+  grid-area: adventure;
+  font-size: 0.87rem;
+  color: var(--muted);
+}
+.adventure span {
+  display: inline-block;
+  margin-left: 0.65rem;
+  color: var(--gold);
 }
 h1 {
+  grid-area: heading;
   font-size: clamp(1.7rem, 2.4vw, 2.35rem);
   text-shadow: 0 2px 6px #000b;
 }
-.title p {
+.round {
+  grid-area: round;
   justify-content: center;
   gap: 0.8rem;
   margin-top: 0.32rem;
 }
-.title p::before,
-.title p::after {
+.round::before,
+.round::after {
   content: '';
   width: 5rem;
   height: 1px;
   background: linear-gradient(90deg, transparent, var(--gold));
 }
-.title p::after {
+.round::after {
   transform: scaleX(-1);
 }
 div[role] {
+  grid-area: speed;
+  white-space: nowrap;
+  justify-self: end;
   background: #0b1321;
   border-radius: 0.3rem;
   border: 1px solid #687891;
@@ -69,23 +98,28 @@ button[aria-pressed='true']:hover {
 }
 @media (max-width: 54rem) {
   header {
-    flex-wrap: wrap;
-    padding: 0.65rem 0;
+    grid-template-columns: auto 1fr auto;
+    grid-template-areas:
+      'party speed speed'
+      'adventure adventure retire'
+      'heading heading round';
+    padding: 0.4rem 0 0.75rem;
+    text-align: left;
   }
-  .title {
-    order: 1;
-    flex: 100%;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
+  .adventure {
+    font-size: 0.78rem;
+    padding: 0.45rem 0;
   }
-  .title p {
+  .adventure span {
+    margin: 0 0 0 0.4rem;
+  }
+  .retire,
+  .round {
+    justify-self: end;
     margin: 0;
-    flex-shrink: 0;
   }
-  .title p::before,
-  .title p::after,
+  .round::before,
+  .round::after,
   div svg {
     display: none;
   }
@@ -98,6 +132,12 @@ button[aria-pressed='true']:hover {
     gap: 0.25rem;
   }
 }
+@media (max-width: 35rem) {
+  .adventure span {
+    display: block;
+    margin-left: 0;
+  }
+}
 @media (max-width: 24rem) {
   button {
     min-width: 2.75rem;
@@ -107,7 +147,7 @@ button[aria-pressed='true']:hover {
   header {
     gap: 0.4rem;
   }
-  .title p {
+  .round {
     font-size: 0.68rem;
   }
 }

@@ -1,4 +1,5 @@
-app-combat-page {
+app-combat-page,
+app-adventures-page {
   --gold: #e6c18a;
   --radius: 0.38rem;
   --control-line: #718198;
@@ -97,12 +98,14 @@ app-combat-page {
     background: #e5be7f;
     border-color: #efcf97;
     color: #20180e;
-    &:enabled:hover {
+    &:enabled:hover,
+    &:any-link:hover {
       background: #f5d399;
       color: #131623;
     }
   }
-  .primary:enabled:active {
+  .primary:enabled:active,
+  .primary:any-link:active {
     background: #ca9e62;
     color: #17120e;
   }

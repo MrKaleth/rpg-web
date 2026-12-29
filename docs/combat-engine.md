@@ -42,7 +42,7 @@ Trata los datos de entrada como inmutables, incluidas las colecciones anidadas. 
 
 ## API y contratos
 
-`CombatContext` agrupa el catálogo `abilities`, indexado por identificador, y `dice`. Se pasa en cada llamada. El llamador elige qué contenido y qué proveedor utilizar.
+`CombatContext` agrupa el catálogo `abilities`, indexado por identificador, y `dice`. Se pasa a las operaciones de combate. El llamador elige qué contenido y qué proveedor utilizar.
 
 | Operación                               | Resultado                                                                                                                                                           |
 | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -50,6 +50,12 @@ Trata los datos de entrada como inmutables, incluidas las colecciones anidadas. 
 | `advanceCombat(state, context)`         | Procesa fases automáticas hasta `AWAITING_ACTION` o `FINISHED`. En una fase estable devuelve el mismo estado lógico y `events: []`.                                 |
 | `getAvailableActions(state, context)`   | Devuelve `CombatAction[]` con una entrada por intención legal, incluido `END_TURN`. Fuera de una decisión válida devuelve `[]`. Consultar el menú no consume dados. |
 | `executeAction(state, action, context)` | Valida otra vez la intención del jugador activo, la resuelve y decide si quedan opciones o termina el turno o el encuentro.                                         |
+
+### Transición entre encuentros
+
+[`transitionParty(snapshot)`](../packages/engine/src/adventure/encounter-transition.ts) devuelve un `PartyTransition` sin contexto ni tiradas. Valida el snapshot de victoria y rechaza personajes repetidos con `INVALID_COMBAT_STATE`. En caso de éxito, `players` contiene copias de las entradas de los jugadores, identificadas por `source.characterId`. Conserva los HP positivos y los recursos, incluso los agotados. Los caídos pasan a 1 HP. Emplea la CA base y deja atrás iniciativa, efectos y economía de acciones.
+
+El servidor verifica que la [aventura](adventure-flow.md) siga activa y tenga otro encuentro. Combina las entradas con los enemigos nuevos y llama a `createCombat` y `advanceCombat`. La iniciativa y las acciones automáticas pueden cambiar los HP antes de la primera decisión. El abandono pertenece a la persistencia y conserva intacto el último snapshot estable.
 
 ### Intenciones y resultados
 

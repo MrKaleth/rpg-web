@@ -6,6 +6,7 @@ import type {
   CombatOutcome,
   CombatSnapshot,
 } from '@rpg/engine';
+import type { RunPhase } from '../../adventures/dto/adventure-response.dto.js';
 
 export type EffectDto = Pick<
   ActiveEffect,
@@ -48,11 +49,20 @@ type CombatEventDto =
       effect: EffectDto;
     };
 
-export interface CombatResponseDto {
+export interface AdventureContext {
+  adventureId: string;
+  adventureName: string;
+  adventureType: 'TRAINING' | 'ADVENTURE';
+  encounterIndex: number;
+  totalEncounters: number;
+  runPhase: RunPhase;
+  isLastCombat: boolean;
+}
+export interface CombatResponseDto extends AdventureContext {
   combatId: string;
   adventureRunId: string;
   version: number;
-  status: 'ACTIVE' | CombatOutcome;
+  status: 'ACTIVE' | CombatOutcome | 'ABANDONED';
   encounter: { id: string; name: string };
   state: {
     round: number;

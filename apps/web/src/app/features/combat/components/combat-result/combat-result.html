@@ -1,13 +1,24 @@
-<section [class.defeat]="outcome() === 'DEFEAT'">
+@let current = combat();
+<section [class.defeat]="current.status === 'DEFEAT'">
   <div>
-    <h2>{{ outcome() === 'VICTORY' ? 'Victoria' : 'Derrota' }}</h2>
-    @if (survivors()) {
+    <h2>{{ title() }}</h2>
+    @if (current.status === 'ABANDONED') {
+      <p>Tu grupo empezará recuperado en la próxima aventura.</p>
+    } @else if (survivors()) {
       <p>Siguen en pie · {{ survivors() }}</p>
     } @else {
       <p>Todo el grupo ha caído.</p>
     }
   </div>
-  <button class="primary" type="button" [disabled]="starting()" (click)="start.emit()">
-    {{ starting() ? 'Iniciando combate…' : 'Iniciar otro combate' }}
-  </button>
+  @if (current.status === 'ABANDONED') {
+    <a class="primary" routerLink="/adventures">Volver a aventuras</a>
+  } @else if (current.adventureType === 'TRAINING') {
+    <button class="primary" type="button" [disabled]="starting()" (click)="start.emit()">
+      {{ starting() ? 'Iniciando combate…' : 'Iniciar otro combate' }}
+    </button>
+  } @else {
+    <a class="primary" routerLink="/adventures" [queryParams]="{ run: current.adventureRunId }">
+      {{ destination() }}
+    </a>
+  }
 </section>

@@ -2,28 +2,33 @@ import { computed, DestroyRef, inject, Injectable, signal } from '@angular/core'
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
 import { type Observable, Subject, takeUntil } from 'rxjs';
+import { classifyError, type RequestError, uncertain } from '../../../shared/http/request-error';
+import { isUuid } from '../../../shared/uuid';
+import { AdventureApiService } from '../../adventures/data-access/adventure-api.service';
+import type { AdventureRunResponseDto } from '../../adventures/models/adventure.model';
 import { CombatApiService } from '../data-access/combat-api.service';
 import type { CombatResponse, UseAbility } from '../models/combat.model';
 import { CombatPlaybackService } from '../playback/combat-playback.service';
-import { classifyError, failureMessage, rejectedAction, uncertain } from './combat-errors';
+import { failureMessage, rejectedAction } from './combat-errors';
 
 type Selection =
-  { type: 'USE_ABILITY'; abilityId: string; targetId: string | null } | { type: 'END_TURN' };
+  | { type: 'USE_ABILITY'; abilityId: string; targetId: string | null }
+  | { type: 'END_TURN' }
+  | { type: 'ABANDON' };
 
-interface Lookup {
-  id: string | null;
-  reason: 'enter' | 'stale' | 'existing' | 'adventure' | 'uncertain' | 'refresh';
-}
+type Reason = 'enter' | 'stale' | 'existing' | 'uncertain' | 'refresh';
+type Lookup = ({ id: string | null } | { runId: string | null }) & { reason: Reason };
 
 type CombatUiState =
-  | { phase: 'loading' | 'syncing' | 'replaying' }
+  | { phase: 'loading' | 'replaying' | 'abandoning' }
+  | { phase: 'syncing'; notice?: string }
   | { phase: 'submitting'; creating: boolean }
   | { phase: 'ready'; selection?: Selection; notice?: string; error?: string }
   | { phase: 'idle' | 'finished'; notice?: string }
+  | { phase: 'between'; run: AdventureRunResponseDto; notice?: string }
   | { phase: 'error'; error: string; retry?: Lookup };
 
-const combatIdPattern =
-  /^([a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$/i;
+const uncertainWrite = 'No recibimos confirmación. El servidor pudo haber guardado tu decisión.';
 
 function isIndividual({ ability }: UseAbility): boolean {
   return ability.targeting === 'SINGLE_ALLY' || ability.targeting === 'SINGLE_ENEMY';
@@ -32,6 +37,7 @@ function isIndividual({ ability }: UseAbility): boolean {
 @Injectable()
 export class CombatStore {
   private readonly api = inject(CombatApiService);
+  private readonly adventures = inject(AdventureApiService);
   private readonly playback = inject(CombatPlaybackService);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
@@ -42,6 +48,10 @@ export class CombatStore {
   private readonly uiState = signal<CombatUiState>({ phase: 'loading' });
   readonly confirmedCombat = this.confirmed.asReadonly();
   readonly phase = computed(() => this.uiState().phase);
+  readonly pendingRun = computed(() => {
+    const ui = this.uiState();
+    return ui.phase === 'between' ? ui.run : null;
+  });
   readonly notice = computed(() => {
     const ui = this.uiState();
     return 'notice' in ui ? (ui.notice ?? null) : null;
@@ -63,8 +73,22 @@ export class CombatStore {
     () => this.phase() === 'finished' || (this.isStarting() && !!this.confirmed()?.state.outcome),
   );
   readonly canSkipPlayback = computed(() => this.phase() === 'replaying');
+  readonly canAbandon = computed(() => {
+    const combat = this.confirmed();
+    return (
+      this.phase() === 'ready' &&
+      combat?.status === 'ACTIVE' &&
+      combat.runPhase === 'IN_COMBAT' &&
+      combat.isLastCombat
+    );
+  });
+  readonly confirmingAbandon = computed(() => this.selection()?.type === 'ABANDON');
   readonly canAct = computed(
-    () => this.phase() === 'ready' && this.confirmed()?.state.phase === 'AWAITING_ACTION',
+    () =>
+      this.phase() === 'ready' &&
+      !this.confirmingAbandon() &&
+      this.confirmed()?.status === 'ACTIVE' &&
+      this.confirmed()?.state.phase === 'AWAITING_ACTION',
   );
   private readonly options = computed(() =>
     this.canAct() ? (this.confirmed()?.availableActions ?? []) : [],
@@ -121,21 +145,22 @@ export class CombatStore {
   });
   readonly canConfirm = computed(() => !!this.pendingAction());
 
-  enter(id: string | null): void {
+  enter(id: string | null, initial: CombatResponse | null = null): void {
     // replaceUrl también emite queryParamMap en la misma instancia de página.
     if (id === this.routeId) return;
     this.routeId = id;
     this.routeChanged.next();
     this.playback.reset();
     this.confirmed.set(null);
-    if (id !== null && !combatIdPattern.test(id)) {
+    if (id !== null && !isUuid(id)) {
       this.uiState.set({
         phase: 'error',
         error: failureMessage({ status: 400, code: 'INVALID_COMBAT_ID' }),
       });
       return;
     }
-    this.read({ id, reason: 'enter' });
+    if (initial && initial.combatId === id) this.accept(initial);
+    else this.read({ id, reason: 'enter' });
   }
 
   retry(): void {
@@ -149,8 +174,63 @@ export class CombatStore {
   }
 
   createCombat(): void {
-    if (this.phase() !== 'idle' && this.phase() !== 'finished') return;
+    const combat = this.confirmed();
+    const anotherTraining =
+      this.phase() === 'finished' &&
+      combat?.adventureType === 'TRAINING' &&
+      (combat.status === 'VICTORY' || combat.status === 'DEFEAT');
+    if (this.phase() !== 'idle' && !anotherTraining) return;
     this.write(null, this.api.createCombat());
+  }
+
+  requestAbandon(): void {
+    if (this.canAbandon()) this.uiState.set({ phase: 'ready', selection: { type: 'ABANDON' } });
+  }
+
+  abandon(): void {
+    const combat = this.confirmed();
+    if (!combat || !this.canAbandon() || !this.confirmingAbandon()) return;
+    this.uiState.set({ phase: 'abandoning' });
+    const runId = combat.adventureRunId;
+    this.onRoute(
+      this.adventures.abandon(runId, {
+        expectedLastCombatId: combat.combatId,
+        expectedCombatVersion: combat.version,
+      }),
+    ).subscribe({
+      next: (run) => {
+        const last = run.lastCombat;
+        if (
+          run.id !== runId ||
+          run.runPhase !== 'ABANDONED' ||
+          last.id !== combat.combatId ||
+          last.status !== 'ABANDONED'
+        ) {
+          this.read({ runId, reason: 'uncertain' });
+          return;
+        }
+        // El abandono confirmado conserva el snapshot. La API ya no ofrece actor ni acciones.
+        this.accept({
+          ...combat,
+          runPhase: run.runPhase,
+          status: last.status,
+          version: last.version,
+          state: { ...combat.state, activeCombatantId: null },
+          availableActions: [],
+          events: [],
+        });
+      },
+      error: (error: unknown) => {
+        const failure = classifyError(error);
+        if (failure.status === 409 && failure.code === 'ADVENTURE_STATE_CONFLICT') {
+          this.read({ runId, reason: 'stale' });
+        } else if (uncertain(failure)) {
+          this.read({ runId, reason: 'uncertain' });
+        } else {
+          this.failed({ runId, reason: 'refresh' }, failure);
+        }
+      },
+    });
   }
 
   selectAbility(abilityId: string): void {
@@ -205,57 +285,84 @@ export class CombatStore {
   }
 
   private read(lookup: Lookup): void {
-    const { id, reason } = lookup;
+    const { reason } = lookup;
     if (reason !== 'enter') this.playback.cancel();
-    this.uiState.set({ phase: reason === 'enter' ? 'loading' : 'syncing' });
+    this.uiState.set(
+      reason === 'enter'
+        ? { phase: 'loading' }
+        : { phase: 'syncing', notice: reason === 'uncertain' ? uncertainWrite : undefined },
+    );
+    const error = (cause: unknown) => this.failed(lookup, classifyError(cause));
+    if ('runId' in lookup) {
+      const request =
+        lookup.runId === null ? this.adventures.active() : this.adventures.getById(lookup.runId);
+      this.onRoute(request).subscribe({
+        next: (run) => this.recoveredRun(reason, run),
+        error,
+      });
+      return;
+    }
+    const { id } = lookup;
     this.onRoute(id === null ? this.api.getActiveCombat() : this.api.getCombatById(id)).subscribe({
-      next: (combat) => this.recovered(lookup, combat),
-      error: (error: unknown) => {
-        const failure = classifyError(error);
-        this.uiState.set({
-          phase: 'error',
-          error: failureMessage(failure),
-          retry: uncertain(failure) ? lookup : undefined,
-        });
+      next: (combat) => {
+        if (combat) this.recovered(reason, combat);
+        else this.read({ runId: null, reason });
       },
+      error,
     });
   }
 
-  private recovered({ id, reason }: Lookup, combat: CombatResponse | null): void {
-    if (!combat) {
-      if (reason === 'adventure') {
-        this.uiState.set({
-          phase: 'error',
-          error: failureMessage({ status: 409, code: 'ACTIVE_ADVENTURE_EXISTS' }),
-        });
-        return;
-      }
-      this.playback.reset();
-      this.confirmed.set(null);
-      this.replaceId(null);
+  private failed(lookup: Lookup, failure: RequestError): void {
+    const prefix = lookup.reason === 'uncertain' ? uncertainWrite + ' ' : '';
+    this.uiState.set({
+      phase: 'error',
+      error: prefix + failureMessage(failure),
+      retry:
+        uncertain(failure) || (failure.status === 400 && failure.code === 'INVALID_REQUEST')
+          ? lookup
+          : undefined,
+    });
+  }
+
+  private recoveredRun(reason: Reason, run: AdventureRunResponseDto | null): void {
+    if (run && run.runPhase !== 'BETWEEN_ENCOUNTERS') {
+      // Puede haber empezado otro encuentro entre las lecturas. El resumen no contiene el tablero.
+      this.read({ id: run.lastCombat.id, reason });
+      return;
+    }
+    this.playback.reset();
+    this.confirmed.set(null);
+    this.replaceId(null);
+    if (run) {
+      this.uiState.set({
+        phase: 'between',
+        run,
+        notice: reason === 'uncertain' ? uncertainWrite : undefined,
+      });
+    } else {
       this.uiState.set({
         phase: 'idle',
         notice:
           reason === 'enter'
             ? undefined
-            : 'No se ha confirmado el inicio. Ahora no hay ningún combate activo. Puedes volver a intentarlo.',
+            : (reason === 'uncertain' ? uncertainWrite + ' ' : '') +
+              'Ahora no hay ninguna aventura activa. Puedes iniciar otro entrenamiento.',
       });
-      return;
     }
+  }
 
+  private recovered(reason: Reason, combat: CombatResponse): void {
     const previous = this.confirmed();
     const sameCombat = previous?.combatId === combat.combatId;
     this.confirmed.set(combat);
     this.playback.sync(combat);
-    if (id === null) this.replaceId(combat.combatId);
+    this.replaceId(combat.combatId);
 
     let notice: string | undefined;
     if (reason === 'stale') notice = 'El combate ha cambiado. Hemos actualizado la partida.';
-    else if (reason === 'uncertain' && id)
-      notice = 'No recibimos la respuesta de la acción. Hemos sincronizado el combate.';
-    else if (reason !== 'enter')
-      notice =
-        id === null ? 'Hemos recuperado la partida en curso.' : 'Hemos sincronizado el combate.';
+    else if (reason === 'uncertain') notice = uncertainWrite + ' Hemos sincronizado el combate.';
+    else if (reason === 'existing') notice = 'Hemos recuperado la partida en curso.';
+    else if (reason === 'refresh') notice = 'Hemos sincronizado el combate.';
     if (sameCombat && previous.version !== combat.version) {
       this.playback.addNotice(
         'Se ha actualizado el combate. Pueden faltar acontecimientos en el registro.',
@@ -267,23 +374,25 @@ export class CombatStore {
   private write(id: string | null, request: Observable<CombatResponse>): void {
     this.uiState.set({ phase: 'submitting', creating: id === null });
     this.onRoute(request).subscribe({
-      next: (combat) => {
-        this.confirmed.set(combat);
-        if (id === null) this.replaceId(combat.combatId);
-        const done = () => {
-          if (combat === this.confirmed())
-            this.uiState.set({ phase: combat.status === 'ACTIVE' ? 'ready' : 'finished' });
-        };
-        if (combat.events.length) {
-          this.uiState.set({ phase: 'replaying' });
-          this.playback.play(combat, done);
-        } else {
-          this.playback.sync(combat);
-          done();
-        }
-      },
+      next: (combat) => this.accept(combat),
       error: (error: unknown) => this.writeFailed(id, error),
     });
+  }
+
+  private accept(combat: CombatResponse): void {
+    this.confirmed.set(combat);
+    this.replaceId(combat.combatId);
+    const done = () => {
+      if (combat === this.confirmed())
+        this.uiState.set({ phase: combat.status === 'ACTIVE' ? 'ready' : 'finished' });
+    };
+    if (combat.events.length) {
+      this.uiState.set({ phase: 'replaying' });
+      this.playback.play(combat, done);
+    } else {
+      this.playback.sync(combat);
+      done();
+    }
   }
 
   private writeFailed(id: string | null, error: unknown): void {
@@ -303,18 +412,18 @@ export class CombatStore {
         return;
       }
       if (!id && (code === 'ACTIVE_COMBAT_EXISTS' || code === 'ACTIVE_ADVENTURE_EXISTS')) {
-        this.read({ id, reason: code === 'ACTIVE_ADVENTURE_EXISTS' ? 'adventure' : 'existing' });
+        this.read(
+          code === 'ACTIVE_ADVENTURE_EXISTS'
+            ? { runId: null, reason: 'existing' }
+            : { id, reason: 'existing' },
+        );
         return;
       }
     }
     if (uncertain(failure)) {
-      this.read({ id, reason: 'uncertain' });
+      this.read(id ? { id, reason: 'uncertain' } : { runId: null, reason: 'uncertain' });
       return;
     }
-    this.uiState.set({
-      phase: 'error',
-      error: failureMessage(failure),
-      retry: status === 400 && code !== 'INVALID_COMBAT_ID' ? { id, reason: 'refresh' } : undefined,
-    });
+    this.failed({ id, reason: 'refresh' }, failure);
   }
 }

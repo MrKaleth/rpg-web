@@ -10,16 +10,8 @@ import {
   type CombatState,
 } from '../src/index.js';
 import { abilities, aldren, dario, goblin, lyra, skeleton } from './fixtures/combat.js';
-import { unwrap } from './helpers/combat.js';
+import { deepFreeze, unwrap } from './helpers/combat.js';
 import { SequenceDiceRoller } from './helpers/sequence-dice-roller.js';
-
-function deepFreeze<T>(value: T): T {
-  if (typeof value === 'object' && value !== null) {
-    for (const child of Object.values(value)) deepFreeze(child);
-    Object.freeze(value);
-  }
-  return value;
-}
 
 const participants = deepFreeze(structuredClone([dario, lyra, aldren, goblin(), skeleton()]));
 const definitions = deepFreeze(structuredClone(abilities));

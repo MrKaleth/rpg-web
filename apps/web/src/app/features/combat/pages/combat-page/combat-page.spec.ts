@@ -4,6 +4,12 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import {
+  encounterFixture,
+  RUN_ID,
+  runFixture,
+} from '../../../adventures/testing/adventure.fixture';
+import type { CombatResponse } from '../../models/combat.model';
+import {
   COMBAT_ID,
   combatFixture,
   finishedFixture,
@@ -13,6 +19,7 @@ import { CombatPage } from './combat-page';
 
 const url = '/api/combats/' + COMBAT_ID;
 const submit = url + '/actions';
+const abandon = '/api/adventure-runs/' + RUN_ID + '/abandon';
 
 describe('CombatPage interaction', () => {
   let harness: RouterTestingHarness;
@@ -54,6 +61,165 @@ describe('CombatPage interaction', () => {
   function labels(selector: string) {
     return Array.from(page.querySelectorAll(selector), (el) => el.textContent.trim());
   }
+
+  function adventureVictory(): CombatResponse {
+    const finished = finishedFixture('VICTORY');
+    return {
+      ...encounterFixture().combat,
+      version: 6,
+      status: finished.status,
+      state: finished.state,
+      availableActions: [],
+      events: [],
+      runPhase: 'BETWEEN_ENCOUNTERS',
+    };
+  }
+
+  it('distinguishes the chief from another goblin by identity and displays the carried party', () => {
+    const { combat } = encounterFixture(1);
+    const e1 = combat.state.combatants['e1'];
+    const e2 = combat.state.combatants['e2'];
+    const combatants = {
+      ...combat.state.combatants,
+      e1: { ...e2, name: 'Guardia', id: 'e1' },
+      e2: { ...e1, name: 'Guardia', id: 'e2' },
+    };
+    show({ ...combat, combatId: COMBAT_ID, events: [], state: { ...combat.state, combatants } });
+    expect(find('header').textContent).toContain(combat.adventureName);
+    expect(find('header').textContent).toContain('Encuentro 2 de 2');
+    expect(find('h1').textContent).toContain(combat.encounter.name);
+    for (const selector of ['.field', 'app-initiative-bar']) {
+      expect(find(selector + ' img[src="combat/goblin.svg"]')).toBeTruthy();
+      expect(find(selector + ' img[src="combat/goblin-chief.svg"]')).toBeTruthy();
+      expect(find(selector).textContent).toContain('Jefe enemigo');
+    }
+    expect(labels('.field [data-tone=enemy] .role')).toEqual(['Enemigo', 'Jefe enemigo']);
+    expect(find('[aria-label="Vida de Dario"]').getAttribute('aria-valuenow')).toBe('6');
+    expect(find('[aria-label="Vida de Aldren"]').getAttribute('aria-valuenow')).toBe('1');
+    expect(find('[data-tone=cleric] app-resource-counter').textContent).toContain('1/2');
+    expect(find('[data-tone=wizard] app-resource-counter').textContent).toContain('0/2');
+  });
+
+  it('cancels the abandonment dialog with Escape and keeps the originating button focused', () => {
+    show();
+    const trigger = click('.retire');
+    expect(document.activeElement).toBe(find('dialog .keep'));
+    find('dialog .keep').dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'Escape',
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    harness.detectChanges();
+    expect(document.activeElement).toBe(trigger);
+    expect(page.querySelector('dialog')).toBeNull();
+    expect(find('.ability')).toBeTruthy();
+    http.expectNone((req) => req.method === 'POST');
+  });
+
+  it('waits for confirmation, submits the actual version once and returns to adventures on abandonment', () => {
+    show({ ...encounterFixture().combat, version: 5, events: [] });
+    click('.retire');
+    http.expectNone(abandon);
+    const confirm = find('dialog .abandon');
+    confirm.click();
+    confirm.click();
+    harness.detectChanges();
+    expect(page.querySelector('dialog,.retire,.ability,.confirm')).toBeNull();
+    expect(page.textContent).toContain('Abandonando');
+    const request = http.expectOne({ method: 'POST', url: abandon });
+    expect(request.request.body).toEqual({
+      expectedLastCombatId: COMBAT_ID,
+      expectedCombatVersion: 5,
+    });
+    const closed = runFixture('ABANDONED');
+    request.flush({ ...closed, lastCombat: { ...closed.lastCombat, version: 6 } });
+    harness.detectChanges();
+    expect(find('app-combat-result h2').textContent).toBe('Aventura abandonada');
+    expect(find('app-combat-result a').getAttribute('href')).toBe('/adventures');
+    expect(
+      page.querySelector('.retire,.ability,.end-turn,.active,app-combat-result button'),
+    ).toBeNull();
+    expect(page.textContent).not.toContain('Derrota');
+    expect(document.activeElement).toBe(find('app-combat-result a'));
+  });
+
+  it('treats a recovered abandoned training as terminal even if the snapshot awaits an action', () => {
+    const training = combatFixture();
+    show({
+      ...training,
+      status: 'ABANDONED',
+      runPhase: 'ABANDONED',
+      state: { ...training.state, activeCombatantId: null },
+      availableActions: [],
+    });
+    expect(find('[aria-live=polite]').textContent).toContain('Aventura abandonada');
+    expect(find('app-combat-result a').getAttribute('href')).toBe('/adventures');
+    expect(page.querySelector('.retire,.ability,.end-turn,app-combat-result button')).toBeNull();
+    expect(page.textContent).not.toContain('Iniciar otro combate');
+  });
+
+  it('withholds the transition and live result until the intermediate victory is fully shown', () => {
+    show({ ...encounterFixture().combat, events: [] });
+    click('.ability');
+    click('.valid');
+    expect(page.querySelector('.retire')).toBeNull();
+    const result = adventureVictory();
+    result.events = [
+      { type: 'COMBATANT_DEFEATED', targetId: 'e1' },
+      { type: 'COMBAT_ENDED', outcome: 'VICTORY' },
+    ];
+    http.expectOne(submit).flush(result);
+    harness.detectChanges();
+    expect(page.textContent).not.toMatch(/Encuentro superado|Continuar aventura|Victoria/);
+    expect(page.querySelector('a[href^="/adventures"],.retire,app-combat-result')).toBeNull();
+    click('.skip');
+    expect(find('app-combat-result h2').textContent).toBe('Encuentro superado');
+    expect(find('[aria-live=polite]').textContent).toContain('Encuentro superado');
+    const link = find('app-combat-result a');
+    expect(link.getAttribute('href')).toBe('/adventures?run=' + RUN_ID);
+    expect(link.textContent).toContain('Continuar aventura');
+    expect(document.activeElement).toBe(link);
+    expect(page.querySelector('app-combat-result button,.retire')).toBeNull();
+    http.expectNone((req) => req.method === 'POST');
+  });
+
+  it.each(['IN_COMBAT', 'COMPLETED', 'FAILED', 'ABANDONED'] as const)(
+    'does not offer stale continuation on a historical first victory when the run is %s',
+    (runPhase) => {
+      show({ ...adventureVictory(), runPhase, isLastCombat: runPhase === 'ABANDONED' });
+      expect(find('app-combat-result h2').textContent).toBe('Encuentro superado');
+      expect(find('app-combat-result a').getAttribute('href')).toBe('/adventures?run=' + RUN_ID);
+      expect(page.querySelector('.retire,.ability,app-combat-result button')).toBeNull();
+      expect(page.textContent).not.toMatch(/Continuar aventura|Iniciar otro combate/);
+    },
+  );
+
+  it.each(['VICTORY', 'DEFEAT'] as const)(
+    'links to the specific adventure result for %s instead of starting another training',
+    (outcome) => {
+      const { combat } = encounterFixture(1);
+      const finished = finishedFixture(outcome);
+      show({
+        ...combat,
+        combatId: COMBAT_ID,
+        version: 2,
+        state: finished.state,
+        status: outcome,
+        runPhase: finished.runPhase,
+        availableActions: [],
+        events: [],
+      });
+      expect(find('app-combat-result h2').textContent).toBe(
+        outcome === 'VICTORY' ? 'Victoria' : 'Derrota',
+      );
+      expect(find('app-combat-result a').textContent).toContain('Ver resultado de aventura');
+      expect(find('app-combat-result a').getAttribute('href')).toBe('/adventures?run=' + RUN_ID);
+      expect(page.querySelector('.retire,app-combat-result button')).toBeNull();
+    },
+  );
+
   it('shows loading until the encounter arrives, with the original initiative, images and health', () => {
     expect(page.textContent).toContain('Consultando');
     expect(page.querySelector('.training')).toBeNull();

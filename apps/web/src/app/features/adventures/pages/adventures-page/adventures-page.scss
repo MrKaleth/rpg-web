@@ -1,0 +1,74 @@
+main {
+  width: min(92%, 62rem);
+  margin: auto;
+  padding: clamp(0.65rem, 2.4vw, 2rem) 0 3rem;
+}
+nav,
+.notice,
+h1 {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+}
+nav {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  row-gap: 0.25rem;
+  color: var(--muted);
+  font-size: 0.94rem;
+}
+h1 {
+  justify-content: center;
+  text-align: center;
+  margin: clamp(0.9rem, 2.1vw, 1.35rem) auto clamp(1.7rem, 3.8vw, 3rem);
+  font-size: clamp(2rem, 4.4vw, 3.9rem);
+  letter-spacing: -0.03em;
+  text-shadow: 0 2px 6px #000b;
+  text-wrap: balance;
+}
+h1:focus-visible {
+  outline: 1px dotted var(--gold);
+  outline-offset: 0.25rem;
+  box-shadow: none;
+}
+h1::before,
+h1::after {
+  content: '';
+  flex: 0 0 min(8vw, 6.8rem);
+  height: 0.7rem;
+  background:
+    linear-gradient(90deg, transparent, var(--gold)) left center/calc(100% - 1rem) 1px no-repeat,
+    conic-gradient(from 45deg at 50% 0, transparent 25%, var(--gold) 0 50%, transparent 0) right
+      calc(50% - 2px) / 8px 4px no-repeat,
+    conic-gradient(from 225deg at 50% 100%, transparent 25%, var(--gold) 0 50%, transparent 0) right
+      calc(50% + 2px) / 8px 4px no-repeat;
+}
+h1::after {
+  transform: scaleX(-1);
+}
+.notice {
+  flex-wrap: wrap;
+  justify-content: center;
+  padding: 1rem;
+  margin-bottom: 1.5rem;
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+  text-align: center;
+}
+.failure {
+  background: #2b1d26;
+  color: #ffd9c8;
+}
+@media (max-width: 46rem) {
+  main {
+    width: min(92%, 28rem);
+  }
+  h1 {
+    gap: 0.5rem;
+    line-height: 1.08;
+  }
+  h1::after,
+  h1::before {
+    flex-basis: 1.25rem;
+  }
+}

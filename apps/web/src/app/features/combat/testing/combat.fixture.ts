@@ -84,6 +84,13 @@ export function combatFixture(overrides: Partial<CombatResponse> = {}): CombatRe
   return {
     combatId: COMBAT_ID,
     adventureRunId: '68245cb4-91ee-488f-8ab7-e1a379ead0ff',
+    adventureId: 'training-ground',
+    adventureName: 'Campo de entrenamiento',
+    adventureType: 'TRAINING',
+    encounterIndex: 0,
+    totalEncounters: 1,
+    runPhase: 'IN_COMBAT',
+    isLastCombat: true,
     version: 0,
     status: 'ACTIVE',
     encounter: { id: 'goblin-patrol', name: 'Patrulla de goblins' },
@@ -159,7 +166,12 @@ export function wizardFixture(overrides: Partial<CombatResponse> = {}): CombatRe
 }
 
 export function finishedFixture(outcome: CombatOutcome): CombatResponse {
-  const combat = combatFixture({ version: 3, status: outcome, availableActions: [] });
+  const combat = combatFixture({
+    version: 3,
+    status: outcome,
+    runPhase: outcome === 'VICTORY' ? 'COMPLETED' : 'FAILED',
+    availableActions: [],
+  });
   const defeated = outcome === 'VICTORY' ? 'ENEMY' : 'PLAYER';
   for (const actor of Object.values(combat.state.combatants)) {
     if (actor.side === defeated) actor.currentHp = 0;

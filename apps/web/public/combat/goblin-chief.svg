@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180" stroke-linejoin="round">
+  <title>Jefe goblin</title>
+  <defs>
+    <linearGradient id="jade" x2=".28" y2="1">
+      <stop stop-color="#dfd579"/><stop offset=".45" stop-color="#8fba62"/><stop offset="1" stop-color="#294538"/>
+    </linearGradient>
+    <linearGradient id="steel" x2=".3" y2="1">
+      <stop stop-color="#869dac"/><stop offset=".42" stop-color="#364156"/><stop offset="1" stop-color="#141b2a"/>
+    </linearGradient>
+    <linearGradient id="gold" x2=".4" y2="1">
+      <stop stop-color="#ffebae"/><stop offset=".48" stop-color="#edaf46"/><stop offset=".72" stop-color="#ac5a20"/><stop offset="1" stop-color="#ffcb64"/>
+    </linearGradient>
+    <linearGradient id="bone" x2=".35" y2="1">
+      <stop stop-color="#fff5c3"/><stop offset=".65" stop-color="#dbb786"/><stop offset="1" stop-color="#8c5734"/>
+    </linearGradient>
+    <g id="armour" stroke="#1b1524" stroke-width="4">
+      <path d="M75 132 18 105l8 24-19 18 9 15 57 9Z" fill="#852938"/>
+      <path d="m51 109-33 10-13 22 17-3-7 11 43 12 16-21Z" fill="url(#steel)"/>
+      <path d="m51 115-27 8-11 12 13-6 28-4Z" fill="url(#gold)" stroke-width="1"/>
+      <path d="m33 121-9-23 23 19Z" fill="url(#bone)" stroke-width="3"/>
+      <circle cx="36" cy="139" r="5" fill="url(#gold)" stroke-width="2"/>
+      <path d="M53 109 40 127l9-1 3 19 6-7 7 19 9-5 5 10 14-13Z" fill="url(#bone)" stroke-width="3"/>
+    </g>
+    <g id="ear">
+      <path d="M58 67 4 57l11 23 11 2-5 5 18 14 25-8Z" fill="url(#jade)" stroke="#191d1f" stroke-width="4"/>
+      <path d="m13 64 20 18 9 11 7-18Z" fill="#774432"/>
+      <path d="M29 90c-7 15 11 22 14 7" fill="none" stroke="#361c20" stroke-width="8"/>
+      <path d="M29 90c-7 15 11 22 14 7" fill="none" stroke="url(#gold)" stroke-width="4"/>
+    </g>
+    <g id="brow">
+      <path d="m45 66 40 13-8 15-24-5 11 9-16-5Z" fill="#192528"/>
+      <path d="M53 75q8 20 24 9Z" fill="#ffb434"/>
+      <path d="m63 78 3 10 4-7Z" fill="#581e23"/>
+      <path d="m47 66 35 9 4 8-29-12Z" fill="#cadd78"/>
+      <path d="m46 89 21 11-12 8Z" fill="#aad563"/>
+      <path d="M59 128q-10-11-6-25l17 21-2 8Z" fill="url(#bone)" stroke="#301e1c" stroke-width="2.5"/>
+      <path d="m77 129 1-10 5 9Z" fill="#ffe2a8"/>
+    </g>
+    <g id="horn" stroke="#211823" stroke-width="4">
+      <path d="M58 43Q24 38 20 8q-8 32 19 53l17-4Z" fill="url(#bone)"/>
+      <path d="m26 42 13-10-8 15Z" fill="#986344" stroke="none"/>
+      <path d="m34 58 8-27 17 7-11 25Z" fill="url(#gold)" stroke-width="3"/>
+    </g>
+  </defs>
+  <path d="m34 146 55-32 58 32-19 21-43 9-36-11Z" fill="#89293b" stroke="#1b1524" stroke-width="4"/>
+  <use href="#armour"/><use href="#armour" transform="translate(180) scale(-1 1)"/>
+  <use href="#ear"/><use href="#ear" transform="translate(180) scale(-1 1)"/>
+  <path d="m39 60 17-23 32-9 40 10 13 22-4 40-9 14-3 19-35 22-35-20-4-20-10-14Z" fill="url(#jade)" stroke="#171e1c" stroke-width="4"/>
+  <path d="m90 49 48 10-5 40-8 14-3 18-32 20Z" fill="#10243a" opacity=".29"/>
+  <path d="m51 106 26 9h28l23-9-20 24H73Z" fill="#281720"/>
+  <use href="#brow"/><use href="#brow" transform="translate(180) scale(-1 1)"/>
+  <path d="m84 80-13 21 19 10 19-10-11-20-3 16-5 5-9-4Z" fill="#415433"/>
+  <path d="m88 75-10 21 12 5 4-26Z" fill="#e1dc83"/>
+  <path d="m113 69-9 36 7-7 9-34ZM122 69l-6 35 8-10 5-29Z" fill="#b13a28" opacity=".86"/>
+  <path d="M83 106c-1 12 15 12 14 0" fill="none" stroke="url(#gold)" stroke-width="4"/>
+  <use href="#horn"/><use href="#horn" transform="translate(180) scale(-1 1)"/>
+  <path d="m35 65 12-29 24-16h38l24 16 12 29-19-9-36 13-36-13Z" fill="url(#steel)" stroke="#1a1927" stroke-width="4"/>
+  <path d="m36 32 32 17L90 4l21 45 33-17-4 31-23-4-27 14-28-14-23 4Z" fill="url(#gold)" stroke="#331f20" stroke-width="4"/>
+  <path d="m90 16 12 30-12 18-12-18Z" fill="#6d1826" stroke="#7b3923" stroke-width="2"/>
+  <path d="m90 22 8 21-9 4-7-4Z" fill="#ff5540"/>
+  <path d="m46 43 17 9-17 4Zm88 0-17 9 17 4Z" fill="#734126"/>
+</svg>

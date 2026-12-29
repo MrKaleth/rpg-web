@@ -1,7 +1,123 @@
+import { advanceCombat, createCombat, getAvailableActions } from '@rpg/engine';
 import { expect, it } from 'vitest';
-import { ContentService, definition, validateContent } from './content.service.js';
+import { devCharacters } from '../../../prisma/development-data.js';
+import { CombatantFactory } from '../combat/combatant.factory.js';
+import { ContentService, definition, validateCatalog, validateContent } from './content.service.js';
 
 const content = new ContentService();
+const hideout = content.adventure('goblin-hideout', '1.0.0');
+
+it('shares the patrol across immutable adventures without changing the historical training roster', () => {
+  const [training, adventure] = content.catalog();
+  expect(training).toMatchObject({ adventureId: 'training-ground', type: 'TRAINING' });
+  expect(training.encounters).toEqual([content.training().encounter]);
+  expect(adventure).toBe(hideout);
+  expect(adventure).toMatchObject({ name: 'La guarida de los goblins', type: 'ADVENTURE' });
+  expect(adventure.encounters[0]).toBe(training.encounters[0]);
+  expect(adventure.encounters.map((entry) => entry.id)).toEqual(['goblin-patrol', 'goblin-chief']);
+  expect(content.encounter(adventure, 1)).toEqual(
+    content.resolve('goblin-hideout', '1.0.0', 'goblin-chief'),
+  );
+  expect(Object.isFrozen(content.catalog())).toBe(true);
+  expect(Object.isFrozen(adventure.encounters)).toBe(true);
+  expect(Object.isFrozen(adventure.enemies['goblin-chief'].attributes)).toBe(true);
+  expect(content.training().enemies).not.toHaveProperty('goblin-chief');
+  expect(content.training().enemies['goblin']).toMatchObject({
+    maxHp: 7,
+    armorClass: 13,
+    attributes: { strength: 12 },
+  });
+});
+
+it('distinguishes an unknown selection from missing saved content and never substitutes another version', () => {
+  expect(() => content.adventure('unknown')).toThrow(
+    expect.objectContaining({ status: 404, response: { code: 'ADVENTURE_NOT_FOUND' } }),
+  );
+  expect(() => content.adventure('goblin-hideout', '0.9.9')).toThrow(
+    expect.objectContaining({ status: 500, response: { code: 'CONTENT_VERSION_NOT_FOUND' } }),
+  );
+  const missing = expect.objectContaining({ status: 500, response: { code: 'CONTENT_NOT_FOUND' } });
+  expect(() => content.resolve('training-ground', '1.0.0', 'goblin-chief')).toThrow(missing);
+  expect(() => content.encounter(hideout, 2)).toThrow(missing);
+  expect(() => content.encounter(hideout, -1)).toThrow(missing);
+});
+
+it.each([
+  { adventureId: 'invalid id' },
+  { contentVersion: '1.x' },
+  { encounters: [] },
+  { encounters: [hideout.encounters[0], hideout.encounters[0]] },
+  { encounters: [{ ...hideout.encounters[1], id: '' }] },
+  { encounters: [{ ...hideout.encounters[1], enemyIds: [] }] },
+])('rejects invalid adventure metadata or sequence %o', (changes) => {
+  expect(() => validateCatalog([{ ...hideout, ...changes }])).toThrow(
+    expect.objectContaining({ status: 500, response: { code: 'INVALID_CONTENT' } }),
+  );
+});
+
+it('validates unique entries and enemy and ability references beyond the first encounter', () => {
+  expect(() => validateCatalog([hideout, hideout])).toThrow(
+    expect.objectContaining({ response: { code: 'INVALID_CONTENT' } }),
+  );
+  const missing = expect.objectContaining({ response: { code: 'CONTENT_NOT_FOUND' } });
+  expect(() => validateCatalog([{ ...hideout, enemies: content.training().enemies }])).toThrow(
+    missing,
+  );
+  const brokenChief = { ...hideout.enemies['goblin-chief'], abilities: ['missing'] };
+  expect(() =>
+    validateCatalog([{ ...hideout, enemies: { ...hideout.enemies, 'goblin-chief': brokenChief } }]),
+  ).toThrow(missing);
+});
+
+it('lets the chief win initiative, target the weakest hero and bite with the existing engine', () => {
+  const second = content.encounter(hideout, 1);
+  const participants = new CombatantFactory().build(devCharacters, second);
+  const rolls = [15, 10, 8, 20, 1, 16, 4];
+  const context = {
+    abilities: second.abilities,
+    dice: {
+      roll: () => {
+        const value = rolls.shift();
+        if (value === undefined) throw new Error('Unexpected dice roll');
+        return value;
+      },
+    },
+  };
+  const start = createCombat(participants, context);
+  if (!start.ok) throw new Error(start.error.code);
+  const turn = advanceCombat(start.state, context);
+  if (!turn.ok) throw new Error(turn.error.code);
+  const { combatants } = turn.state;
+  expect(combatants['e1']).toMatchObject({
+    source: { enemyId: 'goblin-chief' },
+    currentHp: 14,
+    armorClass: 14,
+    initiative: 22,
+  });
+  expect(combatants['e2']).toMatchObject({
+    source: { enemyId: 'goblin' },
+    currentHp: 7,
+    armorClass: 13,
+  });
+  expect(turn.events).toContainEqual(
+    expect.objectContaining({
+      type: 'ATTACK_ROLLED',
+      actorId: 'e1',
+      targetId: 'p3',
+      abilityId: 'bite',
+      modifier: 4,
+      total: 20,
+    }),
+  );
+  expect(combatants['p3'].currentHp).toBe(2);
+  expect(getAvailableActions(turn.state, context)).toContainEqual({
+    type: 'USE_ABILITY',
+    actorId: 'p1',
+    abilityId: 'sword-strike',
+    targetIds: ['e1'],
+  });
+  expect(rolls).toEqual([]);
+});
 
 it('resolves the exact training adventure, version and encounter', () => {
   const resolved = content.resolve('training-ground', '1.0.0', 'goblin-patrol');

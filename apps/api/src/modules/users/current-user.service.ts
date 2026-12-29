@@ -1,4 +1,5 @@
 import { ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { rethrowDatabaseError } from '../../database/database-errors.js';
 import { PrismaService } from '../../database/prisma.service.js';
 
 @Injectable()
@@ -17,5 +18,16 @@ export class CurrentUserService {
     });
     if (!user) throw new NotFoundException({ code: 'DEV_USER_NOT_FOUND' });
     return user.id;
+  }
+}
+
+export async function withUser<T>(
+  user: CurrentUserService,
+  operation: (userId: string) => Promise<T>,
+): Promise<T> {
+  try {
+    return await operation(await user.getCurrentUserId());
+  } catch (error) {
+    rethrowDatabaseError(error);
   }
 }

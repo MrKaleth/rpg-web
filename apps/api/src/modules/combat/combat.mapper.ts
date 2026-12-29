@@ -11,12 +11,15 @@ import {
 } from '@rpg/engine';
 import type {
   AvailableActionDto,
+  AdventureContext,
   CombatantDto,
   CombatResponseDto,
   EffectDto,
 } from './dto/combat-response.dto.js';
 
 interface CombatView {
+  adventure: AdventureContext;
+  status: CombatResponseDto['status'];
   combatId: string;
   adventureRunId: string;
   version: number;
@@ -68,9 +71,10 @@ export class CombatMapper {
   static toResponse(input: CombatView): CombatResponseDto {
     const { combatId, adventureRunId, version, snapshot, context, encounter, events } = input;
     const { phase, round, turnIndex, initiativeOrder, combatants, outcome } = snapshot;
-    const actions = getAvailableActions(snapshot, context);
+    const active = input.status === 'ACTIVE';
+    const actions = active ? getAvailableActions(snapshot, context) : [];
     // El motor siempre ofrece END_TURN al jugador en un turno válido.
-    if (phase === 'AWAITING_ACTION' && actions.length === 0) {
+    if (active && actions.length === 0) {
       Logger.error(
         `Combat ${combatId} version ${version} has no legal decisions`,
         CombatMapper.name,
@@ -81,13 +85,14 @@ export class CombatMapper {
       combatId,
       adventureRunId,
       version,
-      status: outcome ?? 'ACTIVE',
+      status: input.status,
+      ...input.adventure,
       encounter: { id: encounter.id, name: encounter.name },
       state: {
         round,
         phase,
         turnIndex,
-        activeCombatantId: phase === 'AWAITING_ACTION' ? initiativeOrder[turnIndex] : null,
+        activeCombatantId: active ? initiativeOrder[turnIndex] : null,
         initiativeOrder,
         combatants: Object.fromEntries(
           initiativeOrder.map((id) => [id, combatantDto(combatants[id])]),

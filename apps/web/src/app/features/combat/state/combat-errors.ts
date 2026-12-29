@@ -1,19 +1,4 @@
-import { HttpErrorResponse } from '@angular/common/http';
-
-export interface CombatApiError {
-  status: number;
-  code: string | null;
-}
-
-export function classifyError(error: unknown): CombatApiError {
-  if (!(error instanceof HttpErrorResponse)) return { status: 0, code: null };
-  const body: unknown = error.error;
-  const code =
-    body && typeof body === 'object' && 'code' in body && typeof body.code === 'string'
-      ? body.code
-      : null;
-  return { status: error.status, code };
-}
+import type { RequestError } from '../../../shared/http/request-error';
 
 export function rejectedAction(code: string | null, actor: string): string {
   switch (code) {
@@ -32,12 +17,7 @@ export function rejectedAction(code: string | null, actor: string): string {
   }
 }
 
-export function uncertain({ status }: CombatApiError): boolean {
-  // Incluye respuestas del proxy que no se han podido interpretar como JSON.
-  return status < 400 || status === 408 || status >= 500;
-}
-
-export function failureMessage({ status, code }: CombatApiError): string {
+export function failureMessage({ status, code }: RequestError): string {
   switch (status) {
     case 400:
       return code === 'INVALID_COMBAT_ID'
@@ -48,12 +28,13 @@ export function failureMessage({ status, code }: CombatApiError): string {
     case 404:
       if (code === 'DEV_USER_NOT_FOUND') return 'No se encontró el usuario de desarrollo.';
       if (code === 'PARTY_NOT_FOUND') return 'El usuario todavía no tiene un grupo.';
+      if (code === 'ADVENTURE_RUN_NOT_FOUND') return 'No se ha encontrado la aventura solicitada.';
       return 'No se ha encontrado el combate solicitado.';
     case 409:
       if (code === 'PARTY_NOT_READY') return 'El grupo no está preparado. Revisa Mi grupo.';
-      if (code === 'ACTIVE_ADVENTURE_EXISTS')
-        return 'Hay una aventura en curso sin un combate que se pueda recuperar.';
       return 'No se puede iniciar el combate en este momento.';
+    case 422:
+      return 'El grupo no está preparado. Revisa Mi grupo.';
     case 500:
       switch (code) {
         case 'INVALID_COMBAT_SNAPSHOT':

@@ -1,0 +1,38 @@
+<ul aria-label="Estado del grupo">
+  @for (entry of members(); track entry.member.id) {
+    @let member = entry.member;
+    <li [class.fallen]="member.currentHp === 0">
+      <div class="identity">
+        @if (entry.role.emblem !== 'unknown') {
+          <img [src]="'party/' + entry.role.emblem + '.svg'" width="64" height="64" alt="" />
+        }
+        <div>
+          <h3>{{ member.name }}</h3>
+          <p>{{ entry.role.label }}</p>
+        </div>
+      </div>
+      <div class="vitality">
+        <b>{{ member.currentHp }}/{{ member.maxHp }} HP</b>
+        @if (member.currentHp === 0) {
+          <span class="condition">Caído</span>
+        }
+      </div>
+      <div
+        class="health"
+        role="progressbar"
+        [attr.aria-label]="'Vida de ' + member.name"
+        aria-valuemin="0"
+        [attr.aria-valuemax]="member.maxHp"
+        [attr.aria-valuenow]="member.currentHp"
+      >
+        <span [style.width.%]="(100 * member.currentHp) / member.maxHp"></span>
+      </div>
+      @for (resource of entry.resources; track resource.id) {
+        <app-resource-counter [resource]="resource" />
+      }
+      @if (member.nextHp !== null && member.nextHp !== member.currentHp) {
+        <p class="recovery">Volverá con {{ member.nextHp }} HP al continuar.</p>
+      }
+    </li>
+  }
+</ul>

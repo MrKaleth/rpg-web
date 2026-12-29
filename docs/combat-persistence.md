@@ -24,7 +24,7 @@ NestJS importa el motor a través de `@rpg/engine`. El paquete sigue siendo inde
 
 ## Del personaje persistente al participante
 
-El `Character` de la base de datos conserva la identidad, los atributos y la progresión. El `Combatant` representa su situación durante un único encuentro. Perder puntos de golpe (HP) o gastar un espacio de conjuro solo afecta al combate en curso.
+El `Character` de la base de datos conserva la identidad, los atributos y la progresión. El `Combatant` representa su situación durante un único encuentro. Perder puntos de golpe (HP) o gastar un espacio de conjuro afecta al intento en curso, incluido el paso al [siguiente encuentro](adventure-flow.md#grupo-y-desgaste).
 
 Al crear una partida, el repositorio consulta los campos de los personajes con `partySlot` distinto de `null`. La factoría conserva el slot 0, excluye las reservas y ordena por posición. Asigna los identificadores locales `p1`, `p2`, `p3` según ese orden y conserva el UUID original en `source.characterId`. El identificador `p1` describe al primer integrante activo. La iniciativa determinará quién juega primero.
 
@@ -40,7 +40,7 @@ El [encuentro de entrenamiento](../apps/api/src/modules/content/training.ts) uti
 
 ## Catálogo y tres versiones independientes
 
-`ContentService.training()` selecciona la aventura para una partida nueva. Al reanudar, `resolve(adventureId, contentVersion, encounterId)` exige que coincidan `training-ground`, `1.0.0` y `goblin-patrol`. El encuentro tiene índice 0. Al arrancar, el servicio valida las [habilidades](../apps/api/src/modules/content/abilities.ts) con `abilityDefinitionSchema`, comprueba sus referencias y costes y congela las definiciones compartidas.
+El entrenamiento selecciona `training-ground` en versión `1.0.0` con la patrulla en el índice 0. `ContentService.adventure()` resuelve la definición por identificador y versión. `encounter()` busca el índice de encuentro en esa definición. Al arrancar, el servicio valida las [habilidades](../apps/api/src/modules/content/abilities.ts) con `abilityDefinitionSchema`, comprueba sus referencias y costes y congela las definiciones compartidas.
 
 | Campo                            | Valor inicial | Qué controla                                                                                                |
 | -------------------------------- | ------------- | ----------------------------------------------------------------------------------------------------------- |
@@ -85,7 +85,7 @@ sequenceDiagram
 
 La consulta inicial permite distinguir un combate activo de otra aventura incompatible. Entre esa lectura y la inserción puede llegar una segunda petición. Los [índices parciales existentes](database.md#sql-manual) limitan las aventuras activas a una por party y los combates activos a uno por aventura.
 
-El repositorio reconoce el error de unicidad `P2002` de Prisma para `AdventureRun` y verifica que el adaptador identifica el índice `adventure_runs_one_active_per_party`. Solo en ese caso lo traduce a `409 ACTIVE_COMBAT_EXISTS`. Un fallo al insertar el combate también revierte la creación de su aventura. Las partidas finalizadas permanecen en el historial sin impedir otra sesión.
+La creación distingue el índice parcial de intento activo del resto de errores de unicidad. En `POST /api/combats`, una colisión devuelve 409 `ACTIVE_COMBAT_EXISTS` si hay un combate activo o `ACTIVE_ADVENTURE_EXISTS` entre encuentros. La [clasificación de P2002](adventure-flow.md#transacciones-y-conflictos) también cubre la continuación. Un fallo al insertar el combate revierte la creación de su aventura.
 
 ## Cómo se guarda y recupera una partida
 
@@ -93,13 +93,16 @@ El motor trabaja con `CombatState`, que admite fases intermedias. El servidor ap
 
 El snapshot incluye el orden de iniciativa, el índice de turno, la ronda y los combatientes con su estado temporal. El catálogo, los dados, los servicios y el historial de eventos permanecen fuera del documento. Las fases `TURN_START`, `RESOLVING_ACTION` y `TURN_END` se resuelven en memoria.
 
-El esquema del motor comprueba la estructura y la coherencia interna. En [combat-state.ts](../apps/api/src/modules/combat/combat-state.ts), `readSnapshot()` comprueba además la correspondencia con los registros relacionales y que el índice del encuentro sea 0. `checkReferences()` verifica que las clases y los enemigos existan en el catálogo y que sus repertorios coincidan con las habilidades guardadas, incluido su orden de prioridad.
+El esquema del motor comprueba la estructura y la coherencia interna. En [combat-state.ts](../apps/api/src/modules/combat/combat-state.ts), `readSnapshot()` comprueba además la correspondencia con los registros relacionales y `inspectRun()` valida el índice y el historial de la aventura. `checkReferences()` verifica que las clases y los enemigos existan en el catálogo y que sus repertorios coincidan con las habilidades guardadas, incluido su orden de prioridad.
 
-| `Combat.status` | `snapshot.phase`  | `snapshot.outcome` | `AdventureRun.status` | `finishedAt`    |
-| --------------- | ----------------- | ------------------ | --------------------- | --------------- |
-| `ACTIVE`        | `AWAITING_ACTION` | `null`             | `ACTIVE`              | `null`          |
-| `VICTORY`       | `FINISHED`        | `VICTORY`          | `COMPLETED`           | Fecha de cierre |
-| `DEFEAT`        | `FINISHED`        | `DEFEAT`           | `FAILED`              | Fecha de cierre |
+| `Combat.status` | `snapshot.phase`  | `snapshot.outcome` | `AdventureRun.status`        | `finishedAt`    |
+| --------------- | ----------------- | ------------------ | ---------------------------- | --------------- |
+| `ACTIVE`        | `AWAITING_ACTION` | `null`             | `ACTIVE`                     | `null`          |
+| `VICTORY`       | `FINISHED`        | `VICTORY`          | `COMPLETED`                  | Fecha de cierre |
+| `VICTORY`       | `FINISHED`        | `VICTORY`          | `ACTIVE` entre encuentros    | `null`          |
+| `VICTORY`       | `FINISHED`        | `VICTORY`          | `ABANDONED` entre encuentros | Fecha de cierre |
+| `ABANDONED`     | `AWAITING_ACTION` | `null`             | `ABANDONED`                  | Fecha de cierre |
+| `DEFEAT`        | `FINISHED`        | `DEFEAT`           | `FAILED`                     | Fecha de cierre |
 
 Una incoherencia bloquea la operación y conserva la última fila guardada. El diagnóstico se registra en el servidor. El cliente recibe un código de error y no necesita conocer el contenido del documento dañado.
 
@@ -161,7 +164,7 @@ Una sola petición puede incluir la acción del personaje, el final de su turno,
 
 ## Concurrencia optimista y atomicidad
 
-La comparación inicial de `expectedVersion` descarta pronto una decisión obsoleta. La garantía frente a dos lecturas simultáneas está en el `updateMany` del repositorio. La misma sentencia debe encontrar el identificador, la versión y el estado `ACTIVE` del combate y verificar la asociación con la aventura activa del propietario. La actualización sustituye el snapshot, asigna el estado e incrementa la versión en uno.
+La comparación inicial de `expectedVersion` descarta pronto una decisión obsoleta. El repositorio bloquea la fila de la aventura, relee la situación y exige una escritura condicional mediante `updateMany`. La misma sentencia debe encontrar el identificador, la versión y el estado `ACTIVE` del combate y verificar la asociación con la aventura activa del propietario. La actualización sustituye el snapshot, asigna el estado e incrementa la versión en uno.
 
 ```mermaid
 sequenceDiagram
@@ -172,11 +175,12 @@ sequenceDiagram
     P-->>A: Versión 4
     B->>P: Leer combate
     P-->>B: Versión 4
+    A->>P: Bloquear aventura y releer
     A->>P: Actualizar si sigue activo en versión 4
-    B->>P: Actualizar si sigue activo en versión 4
+    B->>P: Solicitar bloqueo de la aventura
     P-->>A: Una fila actualizada
     A->>P: COMMIT de versión 5
-    P-->>B: Cero filas actualizadas
+    P-->>B: Bloqueo y relectura de versión 5
     B->>P: ROLLBACK
     Note over A,B: A recibe 200 y B recibe 409
 ```
@@ -185,7 +189,7 @@ Cualquiera de las dos operaciones puede ganar. Si la escritura afecta a cero fil
 
 ### Cierre de la aventura
 
-En esta versión del entrenamiento, `CombatService` usa `trainingStatus()` para transformar una victoria en `COMPLETED` y una derrota en `FAILED`. El repositorio persiste esa decisión. El motor desconoce las aventuras.
+La aplicación usa `encounterStatus()` para resolver el cierre. En el entrenamiento una victoria supone `COMPLETED` y una derrota `FAILED`. En la guarida se aplica la [máquina de estados completa](adventure-flow.md#estados-y-coherencia). El siguiente diagrama se limita al desenlace natural del entrenamiento.
 
 ```mermaid
 stateDiagram-v2
@@ -201,7 +205,7 @@ stateDiagram-v2
     Lost --> [*]
 ```
 
-Para cerrar un combate, la transacción exige exactamente una fila modificada en la escritura condicional del combate y después otra en la de su aventura activa. La segunda actualiza el estado y `finishedAt`. Si falla, la excepción revierte también el snapshot, el estado del combate y el incremento de versión. El grupo conserva el oro, la experiencia, el nivel y los atributos de sus personajes.
+Para cerrar la aventura tras una decisión, la transacción exige exactamente una fila modificada en la escritura condicional del combate y después otra en la de su aventura activa. La segunda actualiza el estado y `finishedAt`. Si falla, la excepción revierte también el snapshot, el estado del combate y el incremento de versión. El grupo conserva el oro, la experiencia, el nivel y los atributos de sus personajes.
 
 ## Respuesta, menú y eventos efímeros
 
@@ -220,7 +224,8 @@ La respuesta de error contiene un código estable como `{ "code": "INVALID_TARGE
 | 400  | `INVALID_REQUEST`, `INVALID_COMBAT_ID`                                                                      | Forma de la petición o UUID incorrectos.                       |
 | 403  | `DEV_ACCESS_DISABLED`                                                                                       | Acceso provisional deshabilitado.                              |
 | 404  | `DEV_USER_NOT_FOUND`, `PARTY_NOT_FOUND`, `COMBAT_NOT_FOUND`                                                 | Recurso ausente o combate fuera del alcance del usuario.       |
-| 409  | `ACTIVE_COMBAT_EXISTS`, `ACTIVE_ADVENTURE_EXISTS`, `PARTY_NOT_READY`                                        | El grupo aún no puede empezar otro entrenamiento.              |
+| 409  | `ACTIVE_COMBAT_EXISTS`, `ACTIVE_ADVENTURE_EXISTS`                                                           | Ya hay un intento activo.                                      |
+| 422  | `PARTY_NOT_READY`                                                                                           | Falta una formación jugable.                                   |
 | 409  | `COMBAT_VERSION_CONFLICT`, `COMBAT_ALREADY_FINISHED`                                                        | La decisión ya no se puede aplicar a esa revisión.             |
 | 422  | `INVALID_TARGET`, `INVALID_TARGET_COUNT`, `ABILITY_NOT_KNOWN`, `INSUFFICIENT_RESOURCES`                     | El motor rechaza la decisión.                                  |
 | 500  | `INVALID_COMBAT_SNAPSHOT`, `UNSUPPORTED_SNAPSHOT_VERSION`, `CONTENT_VERSION_NOT_FOUND`, `CONTENT_NOT_FOUND` | Los datos o el catálogo impiden continuar.                     |
@@ -241,4 +246,4 @@ Las carreras necesitan datos de preparación confirmados para que las dos conexi
 
 ## Límites actuales
 
-El entrenamiento consta de un encuentro, sin recompensas, progresión ni abandono manual. La identidad provisional es común a los clientes del mismo servidor de desarrollo. Solo se admite el catálogo inicial y la primera versión del snapshot. El Hito 6 podrá consumir los estados y eventos desde Angular. El paso a aventuras con varios encuentros requerirá cambiar la decisión de cierre en la capa de aplicación.
+El entrenamiento consta de un encuentro y la guarida de dos. Ambos permiten abandonar sin alterar la ficha permanente del grupo. La identidad provisional se comparte entre los clientes del mismo servidor de desarrollo. Se mantiene la primera versión del snapshot.

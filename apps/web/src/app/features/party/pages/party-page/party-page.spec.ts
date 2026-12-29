@@ -34,6 +34,8 @@ describe('PartyPage', () => {
     expect(page.textContent).toContain('73 de oro');
     expect(page.textContent).toContain('1 activo');
     expect(page.querySelector('a')?.getAttribute('href')).toBe('/');
+    expect(page.querySelector('a[href="/adventures"]')?.textContent).toContain('Aventuras');
+    expect(page.querySelector('a[href="/combat"]')?.textContent).toContain('Entrenamiento');
     expect(page.textContent).not.toContain('En reserva');
     expect(card?.querySelector('h3')?.textContent).toBe('Vera');
     for (const text of ['Posición 0', 'Protagonista', 'Guerrero', 'Nivel 4']) {

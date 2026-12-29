@@ -25,7 +25,28 @@ main {
 nav {
   display: flex;
   justify-content: space-between;
+  align-items: center;
+  column-gap: 1.5rem;
   flex-wrap: wrap;
+  margin-bottom: 0.8rem;
+
+  a:first-child {
+    margin-right: auto;
+  }
+}
+
+.back.adventures {
+  color: #ffdfa8;
+  font-weight: 650;
+  min-height: 2.8rem;
+  border-radius: 0.3rem;
+  border: 1px solid #bc9557;
+  padding: 0.55rem 1.15rem;
+  background: #362a1d99;
+
+  &:hover {
+    background: #533e28;
+  }
 }
 
 .back,
@@ -197,6 +218,14 @@ button {
 }
 
 @media (max-width: 45rem) {
+  nav {
+    gap: 0.5rem;
+  }
+
+  .back.adventures {
+    width: 100%;
+  }
+
   main {
     width: min(26rem, 92%);
   }
