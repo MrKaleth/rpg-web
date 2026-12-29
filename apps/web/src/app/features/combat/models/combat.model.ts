@@ -142,6 +142,23 @@ export interface PlaybackCue {
 export interface CombatLogEntry {
   id: number;
   message: string;
+  segments?: readonly { text: string; emphasis?: 'name' | 'ability' | 'amount' | 'outcome' }[];
   detail?: string;
-  kind: 'round' | 'turn' | 'damage' | 'heal' | 'effect' | 'result' | 'action' | 'info';
+  kind:
+    | 'initiative'
+    | 'round'
+    | 'turn'
+    | 'action'
+    | 'hit'
+    | 'critical'
+    | 'miss'
+    | 'save'
+    | 'damage'
+    | 'heal'
+    | 'effect'
+    | 'expired'
+    | 'defeat'
+    | 'turn-end'
+    | 'result'
+    | 'info';
 }

@@ -1,8 +1,10 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { afterRenderEffect, Component, ElementRef, input, signal, viewChild } from '@angular/core';
 import type { CombatLogEntry } from '../../models/combat.model';
 
 @Component({
   selector: 'app-combat-log',
+  imports: [NgTemplateOutlet],
   templateUrl: './combat-log.html',
   styleUrl: './combat-log.scss',
 })

@@ -43,6 +43,7 @@
                   [actor]="unit"
                   [active]="view.activeCombatantId === unit.id"
                   [targeting]="!!store.selectedAbility()"
+                  [confirmTarget]="!!store.selectedAbility()?.ability?.resourceCost"
                   [area]="area()"
                   [selectable]="store.selectableTargets().includes(unit.id)"
                   [selected]="

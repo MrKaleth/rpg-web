@@ -1,10 +1,28 @@
 import { Component, computed, input, output } from '@angular/core';
 import type { AbilityPresentation, CombatantResponse, UseAbility } from '../../models/combat.model';
-import { resourceName } from '../../playback/combat-event-presenter';
-import { resourcesOf } from '../combatant-presentation';
+import { resourceName, resourcesOf } from '../../resource-presentation';
+import { ResourceCounter } from '../resource-counter/resource-counter';
+
+// La intención publicada identifica el tipo de objetivo, pero no revela el efecto.
+export function abilityIcon({ category, targeting }: Partial<AbilityPresentation>) {
+  if (category === 'WEAPON') return 'sword';
+  if (category === 'SPELL') {
+    switch (targeting) {
+      case 'SINGLE_ENEMY':
+        return 'bolt';
+      case 'ALL_ALLIES':
+      case 'ALL_ENEMIES':
+        return 'area';
+      case 'SINGLE_ALLY':
+        return 'ally';
+    }
+  }
+  return 'star';
+}
 
 @Component({
   selector: 'app-combat-action-panel',
+  imports: [ResourceCounter],
   templateUrl: './combat-action-panel.html',
   styleUrl: './combat-action-panel.scss',
 })
@@ -21,7 +39,7 @@ export class CombatActionPanel {
   readonly cancelSelection = output<void>();
   readonly endTurn = output<void>();
 
-  protected readonly icons = { WEAPON: 'sword', SPELL: 'star', CLASS_FEATURE: 'shield' };
+  protected readonly icon = abilityIcon;
   protected readonly resources = computed(() => resourcesOf(this.actor()));
   protected readonly instruction = computed(() => {
     if (this.ending()) return 'Terminarás el turno sin usar ninguna habilidad.';
@@ -51,7 +69,10 @@ export class CombatActionPanel {
     return (
       '1 acción' +
       (resourceCost
-        ? ' + ' + resourceCost.amount + ' ' + resourceName(resourceCost.resourceId).toLowerCase()
+        ? ' + ' +
+          resourceCost.amount +
+          ' ' +
+          resourceName(resourceCost.resourceId, resourceCost.amount).toLowerCase()
         : '')
     );
   }

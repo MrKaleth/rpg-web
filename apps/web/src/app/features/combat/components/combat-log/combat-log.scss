@@ -8,9 +8,9 @@ aside {
   inset: 0;
   display: flex;
   flex-direction: column;
-  background: linear-gradient(145deg, #172132b0, transparent 55%), #0e1520ee;
-  border: 1px solid var(--line);
-  border-radius: 0.6rem;
+  background: #0e1622;
+  border-block: 1px solid #374256;
+  color: #c1ccdc;
 }
 
 header,
@@ -23,21 +23,20 @@ summary {
 
 header {
   justify-content: space-between;
-  padding: 1rem;
-  background: linear-gradient(90deg, #d9a95d19, transparent);
+  padding: 0.85rem 1rem;
 }
 
 h2 {
-  color: #fff1d2;
-  font-size: 1.32rem;
+  color: #f0e2c6;
+  font-size: 1.25rem;
 }
 
 svg {
-  color: var(--gold);
+  color: #cab48e;
 }
 h2 svg {
-  width: 1.5rem;
-  height: 1.5rem;
+  width: 1.35rem;
+  height: 1.35rem;
 }
 button {
   display: none;
@@ -46,14 +45,15 @@ button {
 #combat-history {
   // Mantiene las etiquetas de lector de pantalla dentro del área que se desplaza.
   position: relative;
-  border-top: 1px solid var(--line);
-  scrollbar-color: #83715c #141e2c;
+  border-top: 1px solid #303b4b;
+  scrollbar-color: #78869c #0e1622;
   scrollbar-width: thin;
   overflow: auto;
   flex: 1;
-  padding: 0.55rem 0.95rem 1rem;
+  padding: 0.4rem 1rem 0.8rem;
   font-size: 0.91rem;
-  line-height: 1.45;
+  line-height: 1.4;
+  text-wrap: pretty;
   &:focus-visible {
     outline-offset: -3px;
   }
@@ -66,7 +66,7 @@ ol {
 
 li > span,
 summary {
-  padding: 0.45rem 0;
+  padding: 0.28rem 0;
 }
 
 li > span {
@@ -74,7 +74,7 @@ li > span {
 }
 
 summary {
-  min-height: 2.55rem;
+  min-height: 2.1rem;
   list-style: none;
   justify-content: space-between;
 
@@ -84,63 +84,98 @@ summary {
   svg {
     width: 1.05rem;
     height: 1.05rem;
-    opacity: 0.8;
+    color: #a0afc4;
+    stroke-width: 2;
   }
 }
 
-[open] summary svg,
-summary:hover svg {
-  opacity: 1;
-  color: #fff4bb;
+[open] summary svg {
+  transform: rotate(90deg);
+  color: #e8d1a7;
 }
 
-details p,
-.empty {
-  color: var(--muted);
-  font-size: 0.86rem;
-  padding: 0.6rem 0.75rem;
-  margin-bottom: 0.55rem;
-  background: #0308157a;
-  border-left: 2px solid var(--line);
+details p {
+  color: #d7dfed;
+  font-size: 0.875rem;
+  padding: 0.45rem 0.65rem;
+  margin-bottom: 0.3rem;
+  background: #162131;
+  border-left: 2px solid #8797ae;
   font-variant-numeric: tabular-nums;
 }
 
 .empty {
-  padding: 0.9rem;
-  margin-top: 0.4rem;
+  padding-block: 0.65rem;
 }
 
-[data-kind='info'] {
-  color: var(--muted);
-  font-size: 0.865rem;
+strong {
+  color: #e1e8f4;
+  font-weight: 600;
 }
-[data-kind='damage'] {
-  color: #ffb6a6;
+
+[data-kind='initiative'],
+[data-kind='info'],
+[data-kind='turn-end'] {
+  color: #aab8cd;
+  font-size: 0.86rem;
 }
-[data-kind='heal'] {
-  color: #8ce6bc;
+
+[data-emphasis='ability'] {
+  color: #e4cda5;
 }
-[data-kind='effect'] {
-  color: #d8bfff;
+[data-emphasis='amount'] {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+[data-kind='damage'] [data-emphasis='amount'],
+[data-kind='defeat'] {
+  color: #ffad9d;
+}
+[data-kind='heal'] [data-emphasis='amount'] {
+  color: #8ce2bd;
+}
+[data-kind='critical'] [data-emphasis='outcome'] {
+  color: #ffda8b;
+  font-weight: 700;
+}
+[data-kind='miss'] [data-emphasis='outcome'],
+[data-kind='expired'] {
+  font-style: italic;
+}
+[data-kind='effect'] [data-emphasis='ability'] {
+  color: #d5c3f5;
+}
+[data-kind='defeat'] {
+  font-weight: 600;
 }
 
 [data-kind='turn'] {
-  border-top: 1px solid #ffffff17;
-  color: var(--gold);
-  font-weight: 600;
+  margin: 0.45rem 0 0.1rem;
+  border-top: 1px solid #2b3647;
+  padding-top: 0.35rem;
+  font-weight: 700;
+  color: #f0e2c6;
 }
 
 [data-kind='round'],
 [data-kind='result'] {
-  text-align: center;
-  margin: 0.6rem 0;
-  padding: 0.12rem;
-  font: 1.15rem/1.35 var(--title);
-  color: #ffe3a9;
-  background: linear-gradient(90deg, transparent, #cda26224, transparent);
-  border-block: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  margin: 0.65rem 0 0.35rem;
+  font: 1.1rem/1.3 var(--title);
+  color: var(--gold);
+  &::before,
+  &::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: #705f47;
+  }
   & + li {
     border: none;
+    margin-top: 0;
+    padding-top: 0;
   }
 }
 

@@ -1,0 +1,15 @@
+@let pool = resource();
+<span class="sr-only">{{ pool.description }}</span>
+<span aria-hidden="true" class="counter">
+  <span>{{ compact() ? pool.shortLabel : pool.label }}</span>
+  @if (pool.gems.length) {
+    <span class="gems">
+      @for (full of pool.gems; track $index) {
+        <svg viewBox="0 0 24 24" [class.full]="full" aria-hidden="true">
+          <use href="combat/icons.svg#gem" />
+        </svg>
+      }
+    </span>
+  }
+  <b>{{ pool.current }}/{{ pool.max }}</b>
+</span>

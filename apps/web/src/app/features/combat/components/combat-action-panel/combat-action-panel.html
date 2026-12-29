@@ -2,7 +2,7 @@
   <div class="turn">
     <h2 id="turn">Turno de {{ actor().name }}</h2>
     @for (resource of resources(); track resource.id) {
-      <span>{{ resource.label }} · {{ resource.current }}/{{ resource.max }}</span>
+      <app-resource-counter [resource]="resource" />
     }
   </div>
   <div class="choices">
@@ -10,11 +10,17 @@
       <button
         type="button"
         class="secondary ability"
+        [attr.aria-label]="
+          use.ability.resourceCost ? use.ability.name + ', ' + cost(use.ability) : null
+        "
         [attr.aria-pressed]="selected()?.abilityId === use.abilityId"
         (click)="choose.emit(use.abilityId)"
       >
         <svg aria-hidden="true" viewBox="0 0 24 24">
-          <use [attr.href]="'combat/icons.svg#' + icons[use.ability.category]" />
+          <use [attr.href]="'combat/icons.svg#' + icon(use.ability)" />
+          @if (use.ability.resourceCost) {
+            <use class="cost" href="combat/icons.svg#gem" transform="translate(15 0) scale(.4)" />
+          }
         </svg>
         {{ use.ability.name }}
       </button>
@@ -23,7 +29,7 @@
       <button
         type="button"
         class="secondary end-turn"
-        [attr.aria-pressed]="ending()"
+        [class.pending]="ending()"
         (click)="endTurn.emit()"
       >
         <svg viewBox="0 0 24 24" aria-hidden="true"><use href="combat/icons.svg#next" /></svg

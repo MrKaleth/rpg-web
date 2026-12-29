@@ -4,8 +4,10 @@ import type {
   CombatLogEntry,
   PlaybackCue,
 } from '../models/combat.model';
+import { resourceName } from '../resource-presentation';
 
 type LogLine = Omit<CombatLogEntry, 'id'>;
+type Segment = NonNullable<LogLine['segments']>[number];
 
 export interface VisualStep {
   events: CombatEvent[];
@@ -60,8 +62,10 @@ export function effectName(abilityId: string): string {
   return abilityId === 'protect' ? 'Protección' : 'Efecto';
 }
 
-export function resourceName(resourceId: string): string {
-  return resourceId === 'spell_slot_1' ? 'Espacio de nivel 1' : 'Recurso';
+// La barra de reproducción y el registro comparten una única narración.
+function narrative(...parts: (Segment | string)[]) {
+  const segments = parts.map((part) => (typeof part === 'string' ? { text: part } : part));
+  return { segments, message: segments.map((part) => part.text).join('') };
 }
 
 function signed(value: number): string {
@@ -78,14 +82,17 @@ function present(
   abilities: ReadonlyMap<string, string>,
   effects: ReadonlyMap<string, string>,
 ): { entry: LogLine; cue?: PlaybackCue } {
-  const actor = 'actorId' in event ? name(event.actorId) : '';
-  const target = 'targetId' in event ? name(event.targetId) : '';
+  const actor: Segment = { text: 'actorId' in event ? name(event.actorId) : '', emphasis: 'name' };
+  const target: Segment = {
+    text: 'targetId' in event ? name(event.targetId) : '',
+    emphasis: 'name',
+  };
   switch (event.type) {
     case 'INITIATIVE_ROLLED':
       return {
         entry: {
-          kind: 'info',
-          message: `${actor} obtiene ${event.total} de iniciativa`,
+          kind: 'initiative',
+          ...narrative(actor, ` obtiene ${event.total} de iniciativa`),
           detail: d20(event),
         },
         cue: { kind: 'initiative', targetIds: [] },
@@ -93,27 +100,28 @@ function present(
     case 'ROUND_STARTED':
       return { entry: { kind: 'round', message: `Comienza la ronda ${event.round}` } };
     case 'TURN_STARTED':
-      return { entry: { kind: 'turn', message: `Turno de ${actor}` } };
+      return { entry: { kind: 'turn', message: `Turno de ${actor.text}` } };
     case 'ABILITY_USED': {
       // Los enemigos no ofrecen acciones al jugador. Sus eventos solo indican la clave.
       const ability =
         abilities.get(event.abilityId) ??
         (event.abilityId === 'bite' ? 'Mordisco' : 'una habilidad');
-      const targets = event.targetIds.map(name).join(', ');
+      const targets: Segment = { text: event.targetIds.map(name).join(', '), emphasis: 'name' };
+      const suffix = targets.text ? [' sobre ', targets] : [];
       return {
         entry: {
           kind: 'action',
-          message: `${actor} utiliza ${ability}${targets ? ' sobre ' + targets : ''}`,
+          ...narrative(actor, ' utiliza ', { text: ability, emphasis: 'ability' }, ...suffix),
         },
         cue: { kind: 'attack', actorId: event.actorId, targetIds: [...event.targetIds] },
       };
     }
     case 'RESOURCE_SPENT': {
-      const resource = resourceName(event.resourceId).toLowerCase();
+      const resource = resourceName(event.resourceId, event.amount).toLowerCase();
       return {
         entry: {
           kind: 'info',
-          message: `${actor} consume ${event.amount} ${resource}`,
+          ...narrative(actor, ` consume ${event.amount} ${resource}`),
           detail: `Cantidad restante · ${event.remaining}`,
         },
       };
@@ -122,8 +130,8 @@ function present(
       const result = event.critical ? 'logra un impacto crítico' : event.hit ? 'acierta' : 'falla';
       return {
         entry: {
-          kind: 'action',
-          message: `${actor} ${result} contra ${target}`,
+          kind: event.critical ? 'critical' : event.hit ? 'hit' : 'miss',
+          ...narrative(actor, ' ', { text: result, emphasis: 'outcome' }, ' contra ', target),
           detail: `${d20(event)} contra CA ${event.armorClass}`,
         },
         cue: {
@@ -136,8 +144,13 @@ function present(
     case 'SAVING_THROW_ROLLED':
       return {
         entry: {
-          kind: 'action',
-          message: `${target} ${event.success ? 'supera' : 'falla'} la salvación de ${attributes[event.attribute]}`,
+          kind: 'save',
+          ...narrative(
+            target,
+            ' ',
+            { text: event.success ? 'supera' : 'falla', emphasis: 'outcome' },
+            ` la salvación de ${attributes[event.attribute]}`,
+          ),
           detail: `${d20(event)} contra CD ${event.dc}`,
         },
         cue: {
@@ -159,9 +172,10 @@ function present(
       return {
         entry: {
           kind: damage ? 'damage' : 'heal',
-          message: damage
-            ? `${target} recibe ${event.amount} de daño`
-            : `${target} recupera ${event.amount} HP`,
+          ...narrative(target, damage ? ' recibe ' : ' recupera ', {
+            text: damage ? `${event.amount} de daño` : `${event.amount} HP`,
+            emphasis: 'amount',
+          }),
           detail: `${dice}${change} · ${event.remainingHp} HP restantes`,
         },
         cue: {
@@ -177,7 +191,7 @@ function present(
       return {
         entry: {
           kind: 'effect',
-          message: `${target} recibe ${label}`,
+          ...narrative(target, ' recibe ', { text: label, emphasis: 'ability' }),
           detail: `${signed(value)} ${stats[stat]} · ${remainingTurns} turno${remainingTurns === 1 ? '' : 's'}`,
         },
         cue: { kind: 'effect', targetIds: [event.targetId], label },
@@ -186,18 +200,23 @@ function present(
     case 'EFFECT_EXPIRED':
       return {
         entry: {
-          kind: 'effect',
-          message: `Expira ${effects.get(event.effectId) ?? 'un efecto'} sobre ${target}`,
+          kind: 'expired',
+          ...narrative(
+            'Expira ',
+            { text: effects.get(event.effectId) ?? 'un efecto', emphasis: 'ability' },
+            ' sobre ',
+            target,
+          ),
         },
         cue: { kind: 'effect', targetIds: [event.targetId], label: 'Expira' },
       };
     case 'COMBATANT_DEFEATED':
       return {
-        entry: { kind: 'damage', message: `${target} queda fuera de combate` },
+        entry: { kind: 'defeat', ...narrative(target, ' queda fuera de combate') },
         cue: { kind: 'defeat', targetIds: [event.targetId], label: 'Fuera' },
       };
     case 'TURN_ENDED':
-      return { entry: { kind: 'info', message: `Fin del turno de ${actor}` } };
+      return { entry: { kind: 'turn-end', message: `Fin del turno de ${actor.text}` } };
     case 'COMBAT_ENDED':
       return {
         entry: { kind: 'result', message: event.outcome === 'VICTORY' ? 'Victoria' : 'Derrota' },

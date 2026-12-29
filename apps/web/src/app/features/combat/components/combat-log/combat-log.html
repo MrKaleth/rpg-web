@@ -27,19 +27,32 @@
       <ol>
         @for (entry of entries(); track entry.id) {
           <li [attr.data-kind]="entry.kind">
+            <ng-template #line>
+              @if (entry.segments; as segments) {
+                @for (part of segments; track $index) {
+                  @if (part.emphasis) {
+                    <strong [attr.data-emphasis]="part.emphasis">{{ part.text }}</strong>
+                  } @else {
+                    <ng-container>{{ part.text }}</ng-container>
+                  }
+                }
+              } @else {
+                {{ entry.message }}
+              }
+            </ng-template>
             @if (entry.detail) {
               <details (toggle)="rememberPosition()">
                 <summary>
-                  {{ entry.message }}
+                  <span><ng-container [ngTemplateOutlet]="line" /></span>
                   <span class="sr-only">. Detalles</span>
                   <svg aria-hidden="true" viewBox="0 0 24 24">
-                    <use href="combat/icons.svg#dice" />
+                    <path d="m9 5 7 7-7 7" />
                   </svg>
                 </summary>
                 <p>{{ entry.detail }}</p>
               </details>
             } @else {
-              <span>{{ entry.message }}</span>
+              <span><ng-container [ngTemplateOutlet]="line" /></span>
             }
           </li>
         }

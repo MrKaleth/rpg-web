@@ -1,6 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke-linecap="round" stroke-linejoin="round">
   <path id="swords" d="M17 16 3 2l1 5 10 10M8 16l-6 6m2-10 8 8m5-7 4-6 1-5-8 8M7 17l3-3m2 6 8-8m-4 4 6 6"/>
   <path id="sword" d="m8 16 1-4L18 3l4-1-1 4-9 9-4 1Zm-5-4 9 9m-4-5-6 6"/>
+  <path id="bolt" d="m3 13 8-8m-7 15 7-7m0 8 7-7M21 2l-2 6 1 4-5-1-5 2 2-5-1-4 4 1Z"/>
+  <path id="area" d="m12 7 5 5-5 5-5-5ZM12 1v3m0 16v3M1 12h3m16 0h3M4 4l3 3m10 10 3 3M4 20l3-3M17 7l1-1"/>
+  <path id="ally" d="M12 3 8 8l4 4 4-4ZM1 10l4 2 4 4-2-5 5 5 5-5-2 5 4-4 4-2-5 8-6 3-6-3Z"/>
+  <path id="gem" d="M12 2 20 12 12 22 4 12Z"/>
   <path id="arrow" d="M22 12H2m8-8-8 8 8 8"/>
   <path id="next" d="m6 5 10 7-10 7Zm13 0v14"/>
   <path id="star" d="M10 3q1 8 8 9-7 1-8 9-1-8-8-9 7-1 8-9ZM19 2v7m-3-4h6m-4 11v6m-3-3h6"/>

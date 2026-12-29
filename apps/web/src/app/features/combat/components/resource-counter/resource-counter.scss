@@ -1,0 +1,42 @@
+:host {
+  display: inline-flex;
+  color: #ced9f3;
+  font-size: 0.84rem;
+  font-variant-numeric: tabular-nums;
+}
+.counter,
+.gems {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.counter {
+  gap: 0.15rem 0.32rem;
+}
+.gems {
+  gap: 0.06rem;
+}
+svg {
+  width: 0.82rem;
+  height: 0.94rem;
+  color: #c7befa;
+  stroke-width: 2.5;
+}
+.full {
+  fill: currentColor;
+}
+b {
+  color: #f3f1ff;
+  white-space: nowrap;
+}
+:host(.compact) {
+  font-size: 0.77rem;
+}
+:host(.compact) .counter {
+  gap: 0.1rem 0.2rem;
+}
+:host(.compact) svg {
+  width: 0.7rem;
+  height: 0.85rem;
+}

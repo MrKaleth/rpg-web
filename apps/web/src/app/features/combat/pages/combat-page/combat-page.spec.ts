@@ -80,7 +80,10 @@ describe('CombatPage interaction', () => {
     ]);
     expect(find('[aria-current=step]').textContent).toContain('Lyra');
     expect(labels('section[aria-label=Enemigos] strong')).toEqual(['Goblin 1', 'Goblin 2']);
-    expect(find('.field .active').textContent).toMatch(/Lyra.*Clérigo.*10 \/ 10 HP.*CA 15.*2\/2/);
+    const active = find('.field .active');
+    for (const text of ['Lyra', 'Clérigo', '10 / 10 HP', 'CA 15', '2/2']) {
+      expect(active.textContent).toContain(text);
+    }
     expect(find('.field .buff').textContent).toMatch(/Protección.*1 turno/);
     expect(find('.field .defeated').textContent).toContain('Caído');
     expect(find('li.defeated').textContent).toContain('Goblin 2');
@@ -103,6 +106,7 @@ describe('CombatPage interaction', () => {
     expect(find('.field button').hasAttribute('disabled')).toBe(true);
     http.expectNone(submit);
     const target = find('.valid');
+    expect(target.hasAttribute('aria-pressed')).toBe(false);
     target.click();
     target.click();
     harness.detectChanges();
@@ -122,12 +126,16 @@ describe('CombatPage interaction', () => {
     show();
     const button = click('.ability:nth-child(2)');
     expect(document.activeElement).toBe(find('.valid'));
+    expect(find('.valid').getAttribute('aria-pressed')).toBe('false');
     click('.valid');
     expect(find('#decision').textContent).toContain('Curación sobre Dario');
     expect(find('#description').textContent).toContain('1 espacio de nivel 1');
     expect(document.activeElement).toBe(find('.confirm'));
     click('.valid.active');
     expect(find('#decision').textContent).toContain('Curación sobre Lyra');
+    expect(find('.valid.active').getAttribute('aria-pressed')).toBe('true');
+    expect(find('.valid.active').textContent).toContain('Objetivo');
+    expect(find('.valid:not(.active)').getAttribute('aria-pressed')).toBe('false');
     const repeat = new KeyboardEvent('keydown', {
       key: 'Enter',
       repeat: true,
@@ -140,6 +148,45 @@ describe('CombatPage interaction', () => {
     harness.detectChanges();
     expect(document.activeElement).toBe(button);
     expect(page.querySelector('.selected,.valid,.confirm')).toBeNull();
+    http.expectNone(submit);
+  });
+  it('keeps only the selected spell pressed while focus moves to targets and clears it on Escape', () => {
+    show(wizardFixture());
+    expect(labels('.ability[aria-pressed=false]')).toEqual(['Proyectil ígneo', 'Explosión arcana']);
+    const bolt = click('.ability');
+    expect(document.activeElement).toBe(find('.valid'));
+    expect(bolt.getAttribute('aria-pressed')).toBe('true');
+    expect(labels('.ability[aria-pressed=false]')).toEqual(['Explosión arcana']);
+
+    const blast = click('.ability[aria-pressed=false]');
+    expect(document.activeElement).toBe(find('.confirm'));
+    expect(bolt.getAttribute('aria-pressed')).toBe('false');
+    expect(blast.getAttribute('aria-pressed')).toBe('true');
+    expect(blast.getAttribute('aria-label')).toMatch(/Explosión arcana.*1 espacio de nivel 1/);
+    expect(blast.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
+    expect(page.querySelector('.valid')).toBeNull();
+    expect(labels('.selected strong')).toEqual(['Goblin 1', 'Goblin 2']);
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    harness.detectChanges();
+    expect(document.activeElement).toBe(blast);
+    expect(labels('.ability[aria-pressed=false]')).toEqual(['Proyectil ígneo', 'Explosión arcana']);
+    expect(page.querySelector('.selected,.valid,.confirm')).toBeNull();
+    http.expectNone(submit);
+  });
+  it('discards the pending target and cost when switching from healing to a weapon', () => {
+    show();
+    const heal = click('.ability:nth-child(2)');
+    click('.valid');
+    expect(heal.getAttribute('aria-pressed')).toBe('true');
+    expect(find('#decision').textContent).toContain('Curación sobre Dario');
+    expect(document.activeElement).toBe(find('.confirm'));
+    click('.ability');
+    expect(labels('.ability[aria-pressed=true]')).toEqual(['Espadazo']);
+    expect(heal.getAttribute('aria-pressed')).toBe('false');
+    expect(page.querySelector('.selected,.confirm')).toBeNull();
+    expect(find('#description').textContent).not.toContain('espacio');
+    expect(labels('.valid strong')).toEqual(['Goblin 1', 'Goblin 2']);
     http.expectNone(submit);
   });
   it('shows the scope, cost and description for a group without enabling individual targets', () => {
@@ -159,7 +206,11 @@ describe('CombatPage interaction', () => {
   });
   it('requires explicit consent before giving up other choices and offers a visible cancel button', () => {
     show();
+    expect(find('.end-turn').hasAttribute('aria-pressed')).toBe(false);
     click('.end-turn');
+    expect(
+      page.querySelector('app-combat-action-panel button:not(.ability)[aria-pressed]'),
+    ).toBeNull();
     expect(find('#decision').textContent).toContain('sin usar');
     click('.confirmations .secondary');
     expect(page.querySelector('.confirm')).toBeNull();
@@ -167,6 +218,115 @@ describe('CombatPage interaction', () => {
     click('.end-turn');
     click('.confirm');
     expect(http.expectOne(submit).request.body.action).toEqual({ type: 'END_TURN' });
+  });
+  it('exposes health, spell slots and effects at the current playback step', () => {
+    const initial = combatFixture();
+    const lyra = initial.state.combatants['p2'];
+    lyra.currentHp = 3;
+    lyra.effectiveArmorClass = 17;
+    lyra.effects = [
+      {
+        id: 'ward',
+        abilityId: 'protect',
+        sourceId: 'p2',
+        stat: 'ARMOR_CLASS',
+        value: 2,
+        remainingTurns: 1,
+      },
+    ];
+    initial.state.combatants['p1'].currentHp = 12;
+    show(initial);
+    click('.ability:nth-child(2)');
+    click('.valid.active');
+    click('.confirm');
+
+    const hp = () => find('[role=progressbar][aria-label="Vida de Lyra"]');
+    const slot = () => find('[data-tone=cleric] app-resource-counter .sr-only');
+    expect(hp().getAttribute('aria-valuenow')).toBe('3');
+    expect(hp().getAttribute('aria-valuemax')).toBe('10');
+    expect(slot().textContent.trim()).toBe('2 espacios de nivel 1 disponibles de 2');
+
+    const heal = { actorId: 'p2', abilityId: 'heal' };
+    const bite = { actorId: 'e1', abilityId: 'bite' };
+    const result = wizardFixture({
+      version: 1,
+      events: [
+        { type: 'ABILITY_USED', ...heal, targetIds: ['p2'] },
+        { type: 'RESOURCE_SPENT', ...heal, resourceId: 'spell_slot_1', amount: 1, remaining: 1 },
+        {
+          type: 'HEALING_APPLIED',
+          ...heal,
+          targetId: 'p2',
+          rolls: [1],
+          modifier: 3,
+          amount: 4,
+          remainingHp: 7,
+        },
+        { type: 'EFFECT_EXPIRED', targetId: 'p2', effectId: 'ward' },
+        { type: 'TURN_ENDED', actorId: 'p2', round: 1 },
+        { type: 'TURN_STARTED', actorId: 'e1', round: 1 },
+        { type: 'ABILITY_USED', ...bite, targetIds: ['p2'] },
+        {
+          type: 'ATTACK_ROLLED',
+          ...bite,
+          targetId: 'p2',
+          roll: 14,
+          modifier: 3,
+          total: 17,
+          armorClass: 15,
+          hit: true,
+          critical: false,
+        },
+        {
+          type: 'DAMAGE_DEALT',
+          ...bite,
+          targetId: 'p2',
+          rolls: [2],
+          modifier: 1,
+          damageType: 'PIERCING',
+          amount: 3,
+          remainingHp: 4,
+          halved: false,
+        },
+        { type: 'TURN_ENDED', actorId: 'e1', round: 1 },
+        { type: 'TURN_STARTED', actorId: 'p3', round: 1 },
+      ],
+    });
+    result.state.combatants['p1'].currentHp = 12;
+    result.state.combatants['p2'].currentHp = 4;
+    result.state.combatants['p2'].resources['spell_slot_1'].current = 1;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      http.expectOne(submit).flush(result);
+      harness.detectChanges();
+      expect(hp().getAttribute('aria-valuenow')).toBe('3');
+      expect(slot().textContent.trim()).toBe('1 espacio de nivel 1 disponible de 2');
+      expect(slot().closest('[aria-hidden=true]')).toBeNull();
+      expect(find('.field .buff').textContent).toContain('Protección');
+      expect(find('.field .buff').closest('[aria-hidden=true]')).toBeNull();
+      expect(find('[aria-live=polite]').textContent).toContain('Lyra utiliza Curación');
+
+      vi.advanceTimersByTime(350);
+      harness.detectChanges();
+      expect(hp().getAttribute('aria-valuenow')).toBe('7');
+      expect(find('.field .buff').textContent).toContain('Protección');
+      vi.advanceTimersByTime(450);
+      harness.detectChanges();
+      expect(page.querySelector('.field .buff')).toBeNull();
+      expect(hp().getAttribute('aria-valuenow')).toBe('7');
+      expect(find('[aria-live=polite]').textContent).not.toContain('Turno de Aldren');
+      expect(find('#combat-history').textContent).not.toContain('recibe 3 de daño');
+
+      vi.runAllTimers();
+      harness.detectChanges();
+      expect(hp().getAttribute('aria-valuenow')).toBe('4');
+      expect(slot().textContent.trim()).toBe('1 espacio de nivel 1 disponible de 2');
+      expect(find('#combat-history').textContent).toContain('Lyra recibe 3 de daño');
+      expect(find('[aria-live=polite]').textContent).toContain('Turno de Aldren');
+    } finally {
+      vi.clearAllTimers();
+      vi.useRealTimers();
+    }
   });
   it.each(['VICTORY', 'DEFEAT'] as const)(
     'defers %s until the log has caught up and keeps the final field accessible',

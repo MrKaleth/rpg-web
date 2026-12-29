@@ -6,7 +6,7 @@ describe('CombatLog', () => {
   const turn: CombatLogEntry = { id: 1, kind: 'turn', message: 'Turno de Lyra' };
   const roll: CombatLogEntry = {
     id: 2,
-    kind: 'action',
+    kind: 'hit',
     message: 'Lyra acierta contra Goblin 1',
     detail: 'd20 (15) + 3 = 18 contra CA 13',
   };
@@ -35,8 +35,29 @@ describe('CombatLog', () => {
     expect(details?.open).toBe(true);
     expect(details?.textContent).toContain(roll.detail);
     render([turn, roll, damage]);
+    expect(root.querySelector('details')).toBe(details);
     expect(root.querySelector('details')?.open).toBe(true);
     expect(root.querySelector('li:last-child')?.textContent).toContain(damage.message);
+  });
+
+  it('emphasizes participant names and confirmed amounts without duplicating the narrative', () => {
+    const { root } = create([
+      {
+        ...damage,
+        detail: 'Dados (1) + 3 · Daño cortante · 3 HP restantes',
+        segments: [
+          { text: 'Goblin 1', emphasis: 'name' },
+          { text: ' recibe ' },
+          { text: '4 de daño', emphasis: 'amount' },
+        ],
+      },
+    ]);
+    expect(root.querySelector('summary > span')?.textContent?.trim()).toBe(damage.message);
+    expect(Array.from(root.querySelectorAll('strong'), (node) => node.textContent)).toEqual([
+      'Goblin 1',
+      '4 de daño',
+    ]);
+    expect(root.querySelector('[aria-live]')).toBeNull();
   });
 
   it('connects the mobile toggle to the history and announces its expanded state', () => {

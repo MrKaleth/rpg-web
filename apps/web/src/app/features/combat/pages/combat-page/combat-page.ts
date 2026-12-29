@@ -140,7 +140,7 @@ export class CombatPage {
     if (!this.store.selectedAbility() && !this.store.endTurnPending()) return;
     this.store.cancel();
     if (this.returnFocus?.isConnected) this.returnFocus.focus();
-    else this.focus('app-combat-action-panel button[aria-pressed=true]');
+    else this.focus('app-combat-action-panel button[aria-pressed=true], .end-turn.pending');
   }
 
   protected preventRepeat(event: KeyboardEvent): void {

@@ -15,6 +15,11 @@ describe('presentEvents', () => {
     );
     expect(steps).toHaveLength(2);
     expect(steps[0].cue?.kind).toBe('initiative');
+    expect(steps.flatMap((step) => step.entries.map((entry) => entry.kind))).toEqual([
+      'initiative',
+      'initiative',
+      'round',
+    ]);
     expect(steps[0].entries.map((row) => row.detail)).toEqual([
       'd20 (12) + 0 = 12',
       'd20 (14) + 2 = 16',
@@ -42,6 +47,7 @@ describe('presentEvents', () => {
         critical,
       });
       expect(step.entries[0]).toMatchObject({
+        kind: kind === 'attack' ? 'hit' : kind,
         message: `Dario ${message} contra Goblin 1`,
         detail: `d20 (${roll}) − 1 = ${roll - 1} contra CA 13`,
       });
@@ -100,6 +106,14 @@ describe('presentEvents', () => {
       },
     );
     expect(steps).toHaveLength(5);
+    expect(steps.flatMap((step) => step.entries.map((entry) => entry.kind))).toEqual([
+      'action',
+      'info',
+      'save',
+      'save',
+      'damage',
+      'damage',
+    ]);
     expect(steps[0].message).toBe('Aldren utiliza Explosión arcana sobre Goblin 1, Goblin 2');
     expect(steps[0].cue?.targetIds).toEqual(['e1', 'e2']);
     expect(steps[0].entries[1].detail).toContain('1');
@@ -108,8 +122,74 @@ describe('presentEvents', () => {
     expect(steps[2].message).toContain('Goblin 2 falla');
     expect(steps[3].entries[0].detail).toContain('a la mitad');
     expect(steps[4].message).toBe('Goblin 2 recibe 7 de daño');
+    expect(steps[4].entries[0].segments).toContainEqual({ text: '7 de daño', emphasis: 'amount' });
     // No se conoce el número de caras. La tirada y el daño efectivo no forman una igualdad.
     expect(steps[4].entries[0].detail).toBe('Dados (5 + 4) + 0 · Daño arcano · 0 HP restantes');
+  });
+
+  it('distinguishes turn boundaries, effect changes and defeats in the original event order', () => {
+    const steps = show(
+      { type: 'TURN_STARTED', actorId: 'p2', round: 2 },
+      {
+        type: 'EFFECT_APPLIED',
+        actorId: 'p2',
+        targetId: 'p1',
+        abilityId: 'protect',
+        effect: {
+          id: 'buff',
+          sourceId: 'p2',
+          abilityId: 'protect',
+          stat: 'ARMOR_CLASS',
+          value: 2,
+          remainingTurns: 2,
+        },
+      },
+      { type: 'TURN_ENDED', actorId: 'p2', round: 2 },
+      { type: 'EFFECT_EXPIRED', targetId: 'p1', effectId: 'buff' },
+      { type: 'COMBATANT_DEFEATED', targetId: 'e1' },
+      { type: 'COMBAT_ENDED', outcome: 'VICTORY' },
+    );
+    const entries = steps.flatMap((step) => step.entries);
+    expect(entries.map((entry) => entry.kind)).toEqual([
+      'turn',
+      'effect',
+      'turn-end',
+      'expired',
+      'defeat',
+      'result',
+    ]);
+    expect(entries[1].detail).toContain('2 turnos');
+    expect(entries[3].message).toBe('Expira Protección sobre Dario');
+    expect(entries[3].detail).toBeUndefined();
+    expect(entries[4].detail).toBeUndefined();
+  });
+
+  it('marks a skill by its metadata even when its name resembles another event', () => {
+    const [step] = presentEvents(
+      [{ type: 'ABILITY_USED', actorId: 'p2', abilityId: 'custom', targetIds: ['p1'] }],
+      state,
+      new Map([['custom', 'Impacto crítico']]),
+    );
+    expect(step.entries[0].kind).toBe('action');
+    expect(step.entries[0].segments).toContainEqual({
+      text: 'Impacto crítico',
+      emphasis: 'ability',
+    });
+    expect(step.entries[0].detail).toBeUndefined();
+    expect(step.entries[0].segments?.map((part) => part.text).join('')).toBe(step.message);
+  });
+
+  it('reports the spent quantity and the actual spell level without inferring capacity', () => {
+    const [step] = show({
+      type: 'RESOURCE_SPENT',
+      actorId: 'p2',
+      abilityId: 'custom',
+      resourceId: 'spell_slot_3',
+      amount: 2,
+      remaining: 0,
+    });
+    expect(step.entries[0].message).toBe('Lyra consume 2 espacios de nivel 3');
+    expect(step.entries[0].detail).toBe('Cantidad restante · 0');
   });
 
   it('uses narrative fallbacks when names, targets, dice or effect information are missing', () => {
@@ -135,5 +215,7 @@ describe('presentEvents', () => {
       'Derrota',
     ]);
     expect(steps[2].entries[0].detail).not.toContain('Dados');
+    expect(steps[2].entries[0].kind).toBe('heal');
+    expect(steps[2].entries[0].segments).toContainEqual({ text: '0 HP', emphasis: 'amount' });
   });
 });

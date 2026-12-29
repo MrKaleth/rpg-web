@@ -1,0 +1,25 @@
+ apps/web/public/combat/icons.svg                   |   4 [32m+[m
+ apps/web/src/app/features/combat/_combat.scss      |  36 [32m++[m[31m--[m
+ .../combat-action-panel/combat-action-panel.html   |  12 [32m+[m[31m-[m
+ .../combat-action-panel/combat-action-panel.scss   |  64 [32m+++++[m[31m--[m
+ .../combat-action-panel/combat-action-panel.ts     |  29 [32m++[m[31m-[m
+ .../components/combat-header/combat-header.scss    |  26 [32m++[m[31m-[m
+ .../combat/components/combat-log/combat-log.html   |  19 [32m+[m[31m-[m
+ .../combat/components/combat-log/combat-log.scss   | 135 [32m++++++++[m[31m-----[m
+ .../components/combat-log/combat-log.spec.ts       |  23 [32m++[m[31m-[m
+ .../combat/components/combat-log/combat-log.ts     |   2 [32m+[m
+ .../components/combat-result/combat-result.scss    |  42 [32m++[m[31m--[m
+ .../components/combatant-card/combatant-card.html  |  88 [32m+++++[m[31m----[m
+ .../components/combatant-card/combatant-card.scss  | 213 [32m+++++++++++[m[31m----------[m
+ .../components/combatant-card/combatant-card.ts    |   6 [32m+[m[31m-[m
+ .../combat/components/combatant-presentation.ts    |   9 [31m-[m
+ .../components/initiative-bar/initiative-bar.scss  |  10 [32m+[m[31m-[m
+ .../src/app/features/combat/models/combat.model.ts |  19 [32m+[m[31m-[m
+ .../combat/pages/combat-page/combat-page.html      |   1 [32m+[m
+ .../combat/pages/combat-page/combat-page.scss      |  42 [32m++[m[31m--[m
+ .../combat/pages/combat-page/combat-page.spec.ts   | 162 [32m+++++++++++++++[m[31m-[m
+ .../combat/pages/combat-page/combat-page.ts        |   2 [32m+[m[31m-[m
+ .../combat/playback/combat-event-presenter.spec.ts |  82 [32m++++++++[m
+ .../combat/playback/combat-event-presenter.ts      |  65 [32m++++[m[31m---[m
+ docs/combat-ui.md                                  |   4 [32m+[m[31m-[m
+ 24 files changed, 763 insertions(+), 332 deletions(-)
