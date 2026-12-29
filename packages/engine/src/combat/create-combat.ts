@@ -1,8 +1,10 @@
 import { z } from 'zod';
 import { rollD20 } from '../dice/dice.js';
+import { levelCap } from '../progression/progression.js';
 import { attributeModifier, proficiencyBonus } from '../rules/attributes.js';
 import {
   combatantInputSchema,
+  validCharacterProfile,
   type Combatant,
   type CombatantInput,
 } from '../schemas/combat-state.js';
@@ -12,6 +14,10 @@ import { validateAbilities } from './validation.js';
 
 const participantsSchema = z
   .array(combatantInputSchema)
+  // Las reglas genéricas admiten niveles 1–20. Solo hay perfiles jugables hasta el límite actual.
+  .refine((participants) =>
+    participants.every((actor) => actor.level > levelCap || validCharacterProfile(actor)),
+  )
   .refine(
     (participants) =>
       new Set(participants.map((actor) => actor.id)).size === participants.length &&

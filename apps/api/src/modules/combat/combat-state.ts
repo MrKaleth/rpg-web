@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { InternalServerErrorException, Logger, UnprocessableEntityException } from '@nestjs/common';
 import {
   advanceCombat,
+  getClassResources,
   combatSnapshotSchema,
   type CombatContext,
   type CombatErrorCode,
@@ -88,7 +89,12 @@ export function checkReferences(
       actor.armorClass !== profile.armorClass ||
       !isDeepStrictEqual(actor.abilities, profile.abilities) ||
       !isDeepStrictEqual(actor.savingThrowProficiencies, profile.savingThrowProficiencies) ||
-      !isDeepStrictEqual(limits, profile.resourceLimits)
+      !isDeepStrictEqual(
+        limits,
+        source.type === 'CHARACTER'
+          ? getClassResources(source.classId, actor.level)
+          : profile.resourceLimits,
+      )
     ) {
       invalidSnapshot(id, 'Inconsistent participant profile');
     }

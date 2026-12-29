@@ -76,14 +76,14 @@ export function inspectRun(record: RunRecord, content: ContentService) {
   const initial = roster(combats[0].snapshot);
   // Solo un intento en curso exige pertenencia actual. Una vez cerrado,
   // su historial permanece legible aunque cambie la composición del grupo.
-  const members = new Set(record.party.characters.map(({ id }) => id));
+  const members = new Map(record.party.characters.map(({ id, classId }) => [id, classId]));
   const seen = new Set<string>();
   for (const { source } of initial) {
     if (
       seen.has(source.characterId) ||
-      (record.status === 'ACTIVE' && !members.has(source.characterId))
+      (record.status === 'ACTIVE' && members.get(source.characterId) !== source.classId)
     )
-      invalidSnapshot(combats[0].id, 'Unknown or duplicate character');
+      invalidSnapshot(combats[0].id, 'Unknown, duplicate or incompatible character');
     seen.add(source.characterId);
   }
   for (const combat of combats.slice(1)) {

@@ -1,6 +1,6 @@
 # Hito 7A · Aventuras lineales
 
-El jugador elige una aventura, resuelve cada combate y decide cuándo continuar. Puede regresar al grupo sin abandonar el intento. Los HP y recursos cambian solo durante ese intento. Desde 7B la victoria final de una guarida nueva concede [oro y experiencia](adventure-rewards.md). El nivel y los atributos permanentes quedan intactos.
+El jugador elige una aventura, resuelve cada combate y decide cuándo continuar. Puede regresar al grupo sin abandonar el intento. Los HP actuales y los recursos gastados pertenecen al intento. Desde 7B la victoria final de una guarida nueva concede [oro y experiencia](adventure-rewards.md). Desde 7C esa misma transacción aplica la [subida de nivel](character-progression.md) al llegar a 300 XP. Los atributos permanecen intactos. Una aventura abierta conserva su nivel, máximos y consumo originales incluso si se regulariza la ficha entre encuentros. Al empezar, los dos accesos comprueban de nuevo el grupo después del bloqueo. Un candidato obsoleto devuelve `409 ADVENTURE_STATE_CONFLICT`.
 
 ## Definición, intento y encuentro
 

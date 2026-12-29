@@ -2,7 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { characterFixture, partyFixture } from '../../testing/party.fixture';
+import { characterFixture, heroFixture, partyFixture } from '../../testing/party.fixture';
 import { PartyPage } from './party-page';
 
 describe('PartyPage', () => {
@@ -55,6 +55,9 @@ describe('PartyPage', () => {
     ]);
     expect(card?.querySelector('.experience abbr')?.getAttribute('aria-label')).toBe('Experiencia');
     expect(values).toEqual([35, 1280, 17, 11, 15, 9, 13, 8]);
+    expect(card?.querySelector('.milestone')?.textContent).toContain(
+      'Nivel máximo disponible alcanzado',
+    );
   });
 
   it('keeps long names and large balances accessible with the level supplied by the server', async () => {
@@ -64,7 +67,7 @@ describe('PartyPage', () => {
     request.flush({
       ...partyFixture,
       gold: amount,
-      characters: [{ ...characterFixture, name, level: 1, experience: amount }],
+      characters: [{ ...heroFixture(1, amount), name }],
     });
     await fixture.whenStable();
     expect(page.querySelector('.gold')?.textContent.trim()).toBe(amount + ' de oro');
@@ -72,6 +75,7 @@ describe('PartyPage', () => {
     expect(page.querySelector('.class-line')?.textContent).toContain('Nivel 1');
     expect(page.querySelector('.experience dd')?.textContent.trim()).toBe(String(amount));
     expect(page.querySelector('[role=progressbar],progress')).toBeNull();
+    expect(page.querySelector('.milestone')?.textContent).toContain('Subida de nivel pendiente');
     for (const selector of ['.gold', '.experience dd']) {
       const value = page.querySelector(selector);
       expect(value?.closest('[aria-hidden=true]')).toBeNull();
@@ -123,12 +127,75 @@ describe('PartyPage', () => {
     next.request.flush({
       ...partyFixture,
       gold: 100,
-      characters: [{ ...characterFixture, level: 1, experience: 400 }],
+      characters: [heroFixture(1, 400, 'cleric')],
     });
     await next.fixture.whenStable();
     expect(next.page.textContent).toContain('100 de oro');
     expect(next.page.querySelector('.experience dd')?.textContent.trim()).toBe('400');
     expect(next.page.querySelector('.class-line')?.textContent).toContain('Nivel 1');
+    expect(next.page.querySelector('.milestone')?.textContent).toContain(
+      'Subida de nivel pendiente',
+    );
+    expect(next.page.querySelector('.stats dd')?.textContent.trim()).toBe('10');
+    expect(next.page.querySelector('.capacity')?.textContent).toContain('2 espacios de nivel 1');
+    expect(next.page.querySelector('[role=progressbar],progress')).toBeNull();
+    expect(next.page.textContent).not.toMatch(/Faltan 0 XP|400\s*\/\s*300|Nivel máximo/);
+  });
+
+  it('displays independent progress and capacities for active characters and reserves', async () => {
+    const { fixture, page, request } = render();
+    request.flush({
+      ...partyFixture,
+      characters: [
+        heroFixture(1, 100),
+        {
+          ...heroFixture(2, 400, 'cleric'),
+          isProtagonist: false,
+          name: 'Lyra',
+          id: 'b',
+          partySlot: 1,
+        },
+        {
+          ...heroFixture(1, 299, 'wizard'),
+          isProtagonist: false,
+          name: 'Aldren',
+          id: 'c',
+          partySlot: null,
+        },
+      ],
+    });
+    await fixture.whenStable();
+    const [fighter, cleric, wizard] = page.querySelectorAll('article');
+    expect(fighter.querySelector('.capacity')).toBeNull();
+    expect(fighter.textContent).toContain('Faltan 200 XP para el nivel 2');
+    expect(cleric.querySelector('.capacity')?.textContent).toBe('Máximo de 3 espacios de nivel 1');
+    expect(cleric.textContent).toContain('Nivel máximo disponible alcanzado');
+    expect(cleric.querySelector('[role=progressbar]')).toBeNull();
+    expect(wizard.querySelector('.capacity')?.textContent).toBe('Máximo de 2 espacios de nivel 1');
+    expect(wizard.textContent).toContain('Falta 1 XP para el nivel 2');
+    expect(wizard.querySelector('[role=progressbar]')?.getAttribute('aria-label')).toContain(
+      'Aldren',
+    );
+    expect(page.querySelectorAll('[role=progressbar]')).toHaveLength(2);
+  });
+
+  it('hides an inconsistent response until a valid retry supplies fresh progress', async () => {
+    const { fixture, page, request, http } = render();
+    const hero = heroFixture(1, 200);
+    request.flush({
+      ...partyFixture,
+      characters: [{ ...hero, progression: { ...hero.progression, nextLevelExperience: 0 } }],
+    });
+    await fixture.whenStable();
+    expect(page.querySelector('[role=alert]')).toBeTruthy();
+    expect(page.querySelector('.summary,article,[role=progressbar]')).toBeNull();
+    page.querySelector('button')?.click();
+    http
+      .expectOne({ method: 'GET', url: '/api/party' })
+      .flush({ ...partyFixture, characters: [hero] });
+    await fixture.whenStable();
+    expect(page.querySelector('[role=alert]')).toBeNull();
+    expect(page.textContent).toContain('Faltan 100 XP para el nivel 2');
   });
 
   it('preserves active order and places reserves and unknown classes in the correct section', async () => {

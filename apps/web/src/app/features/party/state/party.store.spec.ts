@@ -2,7 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { createEnvironmentInjector, EnvironmentInjector } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { characterFixture, partyFixture } from '../testing/party.fixture';
+import { characterFixture, heroFixture, partyFixture } from '../testing/party.fixture';
 import { PartyStore } from './party.store';
 
 describe('PartyStore', () => {
@@ -94,7 +94,11 @@ describe('PartyStore', () => {
     store.loadParty();
     store.retry();
     expect(old.cancelled).toBe(true);
-    const next = Object.freeze({ ...partyFixture, gold: 113 });
+    const next = Object.freeze({
+      ...partyFixture,
+      gold: 113,
+      characters: [heroFixture(2, 400, 'wizard')],
+    });
     http.expectOne('/api/party').flush(next);
     expect(() => old.flush(partyFixture)).toThrow(/cancel/);
     expect(store.party()).toEqual(next);
@@ -121,5 +125,40 @@ describe('PartyStore', () => {
     const request = http.expectOne('/api/party');
     injector.destroy();
     expect(request.cancelled).toBe(true);
+  });
+
+  it('withdraws all profiles on invalid data and accepts only the confirmed retry', () => {
+    const original = Object.freeze(heroFixture(1, 400, 'cleric'));
+    const reserve = Object.freeze({
+      ...heroFixture(1, 100, 'wizard'),
+      id: 'reserve',
+      partySlot: null,
+      isProtagonist: false,
+    });
+    store.loadParty();
+    http.expectOne('/api/party').flush({ ...partyFixture, characters: [original, reserve] });
+    expect(store.activeCharacters()).toEqual([original]);
+    expect(store.reserveCharacters()).toEqual([reserve]);
+    store.refresh();
+    expect(store.party()).toBeNull();
+    expect(store.activeCharacters()).toEqual([]);
+    expect(store.reserveCharacters()).toEqual([]);
+    http.expectOne('/api/party').flush({
+      ...partyFixture,
+      characters: [original, { ...reserve, progression: null }],
+    });
+    expect(store.party()).toBeNull();
+    expect(store.error()).toBe('UNAVAILABLE');
+    expect(store.loading()).toBe(false);
+    store.retry();
+    store.retry();
+    const upgraded = Object.freeze(heroFixture(2, 400, 'cleric'));
+    const confirmed = Object.freeze({ ...partyFixture, characters: [upgraded, reserve] });
+    http.expectOne({ method: 'GET', url: '/api/party' }).flush(confirmed);
+    expect(store.party()).toEqual(confirmed);
+    expect(store.activeCharacters()).toEqual([upgraded]);
+    expect(store.reserveCharacters()).toEqual([reserve]);
+    expect(store.error()).toBeNull();
+    expect(original).toEqual(heroFixture(1, 400, 'cleric'));
   });
 });

@@ -21,7 +21,7 @@ export const runSelect = {
   status: true,
   startedAt: true,
   finishedAt: true,
-  party: { select: { characters: { select: { id: true } } } },
+  party: { select: { characters: { select: { id: true, classId: true } } } },
   combats: {
     orderBy: { encounterIndex: 'asc' },
     select: {

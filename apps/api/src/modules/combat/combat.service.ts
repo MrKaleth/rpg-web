@@ -49,6 +49,7 @@ export class CombatService {
         userId,
         partyId: party.id,
         expectedRunCount: party._count.adventureRuns,
+        expectedCharacters: party.characters,
         legacy,
         ...write,
       });

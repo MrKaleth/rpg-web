@@ -1,0 +1,47 @@
+:host {
+  display: grid;
+  gap: 0.32rem;
+  align-content: center;
+  min-height: 2.75rem;
+  margin-top: 0.84rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+}
+
+p {
+  margin: 0;
+}
+
+.track {
+  height: 0.4rem;
+  border: 1px solid #5c7190;
+  border-radius: 0.24rem;
+  background: #080e18;
+  overflow: hidden;
+}
+
+.track span {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #76a3e4, #c0dcff);
+}
+
+.remaining {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  text-align: left;
+  column-gap: 0.35rem;
+}
+
+strong {
+  color: #d7e7ff;
+  font-weight: 600;
+}
+
+.milestone {
+  color: var(--gold);
+  font-weight: 600;
+}

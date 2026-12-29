@@ -38,7 +38,7 @@ async function setup(...rolls: number[]) {
       finishedAt: input.runStatus === 'ACTIVE' ? null : new Date(0),
       reward: null,
       partyId: input.partyId,
-      party: { characters: devCharacters.map(({ id }) => ({ id })) },
+      party: { characters: devCharacters.map(({ id, classId }) => ({ id, classId })) },
       combats: [
         {
           id: ids.combatId,

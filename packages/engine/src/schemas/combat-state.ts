@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { modifierId } from '../effects/modifiers.js';
+import { getClassResources, ProgressionError } from '../progression/progression.js';
 import { proficiencyBonus } from '../rules/attributes.js';
 import { adjustment, attributeSchema, identifier, statSchema } from './ability.js';
 
@@ -68,6 +69,21 @@ export const combatantInputSchema = z
     'Source and side disagree',
   );
 export type CombatantInput = z.infer<typeof combatantInputSchema>;
+
+export function validCharacterProfile(actor: CombatantInput): boolean {
+  if (actor.source.type === 'ENEMY') return true;
+  try {
+    const limits = getClassResources(actor.source.classId, actor.level);
+    return (
+      actor.maxHp <= 32_767 &&
+      Object.keys(actor.resources).length === Object.keys(limits).length &&
+      Object.entries(limits).every(([id, max]) => actor.resources[id]?.max === max)
+    );
+  } catch (error) {
+    if (error instanceof ProgressionError) return false;
+    throw error;
+  }
+}
 
 const combatantSchema = combatantInputSchema
   .safeExtend({
@@ -165,5 +181,9 @@ export const combatSnapshotSchema = combatStateSchema
     ({ combatants, initiativeOrder, turnIndex, phase }) =>
       phase === 'FINISHED' || combatants[initiativeOrder[turnIndex]]?.actionEconomy?.actions === 1,
     'Invalid decision point',
+  )
+  .refine(
+    ({ combatants }) => Object.values(combatants).every(validCharacterProfile),
+    'Invalid character profile',
   );
 export type CombatSnapshot = z.infer<typeof combatSnapshotSchema>;

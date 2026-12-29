@@ -14,7 +14,7 @@ Al completar una aventura elegible, el grupo recibe oro y cada participante reci
 
 Se guarda la versión al crear. Las lecturas y continuaciones exigen esa definición exacta, incluso en partidas que estaban activas antes de la migración. Si falta, se interrumpe la operación. La versión 1.1.0 comparte enemigos, habilidades, encuentros y reglas con la anterior. Solo cambia la recompensa.
 
-Una definición sin recompensa lleva `rewards: null`. Si la declara, ambos importes son enteros entre 0 y 2 147 483 647 y alguno debe ser positivo. Solo la victoria final de una aventura que declara recompensa genera un recibo. Los participantes caídos cuentan. Los enemigos y los personajes de reserva que no participaron quedan excluidos. La XP se acumula también por encima de 300. El nivel, los HP máximos y los atributos permanecen intactos.
+Una definición sin recompensa lleva `rewards: null`. Si la declara, ambos importes son enteros entre 0 y 2 147 483 647 y alguno debe ser positivo. Solo la victoria final de una aventura que declara recompensa genera un recibo. Los participantes caídos cuentan. Los enemigos y los personajes de reserva que no participaron quedan excluidos. La XP se acumula también por encima de 300. Desde [7C](character-progression.md), los 300 XP habilitan el nivel 2. Solo la primera subida aumenta los HP máximos. Los atributos permanecen intactos.
 
 ## Persistencia
 
@@ -71,7 +71,7 @@ flowchart TD
     E --> F["finishEncounter actualiza el intento si procede"]
     F --> G{"¿Hay plan validado?"}
     G -->|Sí| H["Bloquear destinatarios y comprobar P = G = C"]
-    H --> I["Insertar recibo e incrementar oro y XP"]
+    H --> I["Insertar recibo, incrementar oro y XP y aplicar mejoras pendientes"]
     I --> J["Releer y validar el resultado concedido"]
     J --> K["Commit"]
     G -->|No| K
@@ -115,7 +115,7 @@ sequenceDiagram
     Note over B: 409 sin eventos ni incrementos
 ```
 
-Los incrementos usan `updateMany` con `increment`, filtro de propiedad y saldo previo menor o igual a `2147483647 - importe`. Se exige una fila por actualización. No hay saturación. Los errores se propagan para revertir combate, versión, snapshot, cierre, recibo y saldos antes de responder. Los eventos calculados se descartan.
+Los incrementos usan `updateMany` con `increment`, filtro de propiedad y saldo previo menor o igual a `2147483647 - importe`. La escritura de XP incluye nivel y HP máximos solo al subir. Se exige una fila por actualización y se releen los saldos y máximos antes del commit. No hay saturación. Los errores se propagan para revertir combate, versión, snapshot, cierre, recibo y saldos antes de responder. Los eventos calculados se descartan.
 
 Una petición obsoleta obtiene 409. La última barrera es un INSERT normal y la PK compartida. En PrismaPg se reconoce `P2002` únicamente con `meta.modelName = AdventureReward` y `meta.driverAdapterError.cause` con `kind = UniqueConstraintViolation`, `originalCode = 23505` e índice `constraint.index = adventure_rewards_pkey`. Esta colisión inesperada produce 500 tras el rollback. Los índices de exclusividad de 7A conservan sus propios conflictos. La garantía cubre una concesión por intento. Otro intento elegible concede de nuevo. La API no ofrece idempotencia general ni reenvía decisiones con revisiones nuevas.
 
@@ -210,6 +210,6 @@ Las [pruebas de aventura](../apps/api/test/adventure.db-spec.ts) cubren contrato
 
 ### Alcance verificado y límites
 
-En Chrome se completaron cuatro guaridas nuevas con un mismo grupo temporal. El paso de 0 a 100 de oro y de 0 a 400 XP por personaje mantuvo el nivel 1. Se comprobó un caído, el acceso a un resultado anterior, F5, dos pestañas con la misma revisión, una respuesta interrumpida después del commit y un reinicio de NestJS. Se probaron también el entrenamiento, una guarida de 7A, derrota y abandono. La victoria automática de apertura se cubre con fixtures deterministas, ya que el contenido jugable no la produce.
+En la verificación histórica de 7B en Chrome se completaron cuatro guaridas nuevas con un mismo grupo temporal. El paso de 0 a 100 de oro y de 0 a 400 XP por personaje mantuvo el nivel 1. Se comprobó un caído, el acceso a un resultado anterior, F5, dos pestañas con la misma revisión, una respuesta interrumpida después del commit y un reinicio de NestJS. Se probaron también el entrenamiento, una guarida de 7A, derrota y abandono. La victoria automática de apertura se cubre con fixtures deterministas, ya que el contenido jugable no la produce.
 
-El recibo es inmutable desde la aplicación. La PK impide duplicarlo y la FK protege su intento. La coherencia entre el estado y la existencia del recibo depende del cierre transaccional del servidor. Una alteración directa mediante SQL queda fuera de esa garantía. El acceso sigue limitado a la identidad provisional de desarrollo. La subida de nivel y cualquier ajuste de estadísticas quedan para 7C, a partir de la experiencia persistida en cada personaje.
+El recibo es inmutable desde la aplicación. La PK impide duplicarlo y la FK protege su intento. La coherencia entre el estado y la existencia del recibo depende del cierre transaccional del servidor. Una alteración directa mediante SQL queda fuera de esa garantía. El acceso sigue limitado a la identidad provisional de desarrollo. El recibo conserva su formato económico. No permite atribuir una subida a una victoria concreta.

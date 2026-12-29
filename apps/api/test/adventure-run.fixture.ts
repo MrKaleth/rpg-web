@@ -59,7 +59,7 @@ export function runFixture(status: RunRecord['status'], ...history: CombatStatus
     finishedAt: status === 'ACTIVE' ? null : new Date(2000),
     reward: null,
     partyId: 'group',
-    party: { characters: devCharacters.map(({ id }) => ({ id })) },
+    party: { characters: devCharacters.map(({ id, classId }) => ({ id, classId })) },
     combats: history.map(encounterFixture),
   } satisfies RunRecord;
 }

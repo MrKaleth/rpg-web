@@ -30,11 +30,11 @@ Al crear una partida, el repositorio consulta los campos de los personajes con `
 
 Cada entrada se construye con el nombre, el nivel, los seis atributos y los HP máximos del personaje. La clase aporta las competencias en salvaciones, la clase de armadura (CA) base, el repertorio y los recursos. Se inicia el entrenamiento con HP y recursos completos.
 
-| Clase     | CA base | Habilidades                        | Espacios de nivel 1 |
-| --------- | ------: | ---------------------------------- | ------------------: |
-| `fighter` |      16 | Espadazo                           |                   0 |
-| `cleric`  |      15 | Espadazo, Curación y Protección    |                   2 |
-| `wizard`  |      12 | Proyectil ígneo y Explosión arcana |                   2 |
+| Clase     | CA base | Habilidades                        | Espacios de conjuro de nivel 1 (personaje 1 → 2) |
+| --------- | ------: | ---------------------------------- | -----------------------------------------------: |
+| `fighter` |      16 | Espadazo                           |                                            0 → 0 |
+| `cleric`  |      15 | Espadazo, Curación y Protección    |                                            2 → 3 |
+| `wizard`  |      12 | Proyectil ígneo y Explosión arcana |                                            2 → 3 |
 
 El [encuentro de entrenamiento](../apps/api/src/modules/content/training.ts) utiliza dos instancias de la definición `goblin`. Ambas conservan `source.enemyId = "goblin"`. Sus identificadores `e1` y `e2` permiten elegir un objetivo concreto y guardar HP, acciones y efectos por separado.
 
@@ -247,3 +247,7 @@ Las carreras necesitan datos de preparación confirmados para que las dos conexi
 ## Límites actuales
 
 El entrenamiento consta de un encuentro y la guarida de dos. Ambos permiten abandonar sin alterar la ficha permanente del grupo. La identidad provisional se comparte entre los clientes del mismo servidor de desarrollo. Se mantiene la primera versión del snapshot.
+
+## Nivel histórico
+
+Al crear, ambos endpoints [revalidan la ficha tras bloquear Party](character-progression.md). La factoría resuelve el perfil permanente y los máximos antes de tirar iniciativa. Un snapshot v1 conserva sus propios nivel, HP máximos y capacidades. Se verifican la clase y la identidad del participante activo. Al continuar se toma el desgaste del encuentro anterior. La victoria premiada aplica la progresión a la ficha permanente bloqueada y confirma combate, intento, recibo y saldos de forma atómica.

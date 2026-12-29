@@ -1,0 +1,29 @@
+@let hero = character();
+@let progress = hero.progression;
+@let remaining = progress.experienceToNextLevel;
+@if (progress.isAtLevelCap) {
+  <p class="milestone">Nivel máximo disponible alcanzado</p>
+  <p>La experiencia sigue acumulándose.</p>
+} @else if (remaining === 0) {
+  <p class="milestone">Subida de nivel pendiente</p>
+  <p>Umbral alcanzado de {{ progress.nextLevelExperience }} XP</p>
+} @else if (percentage() !== null) {
+  <div
+    class="track"
+    role="progressbar"
+    [attr.aria-label]="'Experiencia de ' + hero.name"
+    [attr.aria-valuemin]="progress.currentLevelExperience"
+    [attr.aria-valuemax]="progress.nextLevelExperience"
+    [attr.aria-valuenow]="hero.experience"
+    [attr.aria-valuetext]="hero.experience + ' de ' + progress.nextLevelExperience + ' XP'"
+  >
+    <span [style.width.%]="percentage()"></span>
+  </div>
+  <p class="remaining">
+    <span
+      >{{ remaining === 1 ? 'Falta' : 'Faltan' }} {{ remaining }} XP para el nivel
+      {{ hero.level + 1 }}</span
+    >
+    <strong aria-hidden="true">{{ progress.nextLevelExperience }} XP</strong>
+  </p>
+}

@@ -8,6 +8,38 @@ const findUnique = vi.fn();
 const $transaction = vi.fn((read: (tx: unknown) => unknown) => read({ party: { findUnique } }));
 const getCurrentUserId = vi.fn();
 const party = { id: 'party', name: 'Fellowship', gold: 9 };
+const attributes = {
+  strength: 8,
+  dexterity: 9,
+  constitution: 10,
+  intelligence: 11,
+  wisdom: 12,
+  charisma: 13,
+};
+const hero = {
+  id: 'hero',
+  name: 'Zev',
+  classId: 'wizard',
+  companionId: null,
+  isProtagonist: true,
+  partySlot: 0,
+  level: 2,
+  experience: 480,
+  maxHp: 14,
+};
+const atCap = {
+  levelCap: 2,
+  isAtLevelCap: true,
+  currentLevelExperience: 300,
+  nextLevelExperience: null,
+  experienceToNextLevel: null,
+};
+const firstLevel = {
+  levelCap: 2,
+  isAtLevelCap: false,
+  currentLevelExperience: 0,
+  nextLevelExperience: 300,
+};
 let service: PartyService;
 
 beforeEach(async () => {
@@ -62,25 +94,6 @@ it('selects only the current party and its ordered character fields in a consist
 });
 
 it('groups attributes, preserves slot zero and nulls, and excludes internal fields', async () => {
-  const attributes = {
-    strength: 8,
-    dexterity: 9,
-    constitution: 10,
-    intelligence: 11,
-    wisdom: 12,
-    charisma: 13,
-  };
-  const hero = {
-    id: 'hero',
-    name: 'Zev',
-    classId: 'wizard',
-    companionId: null,
-    isProtagonist: true,
-    partySlot: 0,
-    level: 2,
-    experience: 480,
-    maxHp: 14,
-  };
   const reserve = {
     ...hero,
     id: 'reserve',
@@ -88,6 +101,10 @@ it('groups attributes, preserves slot zero and nulls, and excludes internal fiel
     companionId: 'ada',
     isProtagonist: false,
     partySlot: null,
+    classId: 'cleric',
+    level: 1,
+    experience: 400,
+    maxHp: 10,
   };
   findUnique.mockResolvedValue({
     ...party,
@@ -103,11 +120,38 @@ it('groups attributes, preserves slot zero and nulls, and excludes internal fiel
   await expect(service.getParty()).resolves.toStrictEqual({
     ...party,
     characters: [
-      { ...hero, attributes },
-      { ...reserve, attributes },
+      { ...hero, attributes, progression: atCap, resourceLimits: { spell_slot_1: 3 } },
+      {
+        ...reserve,
+        attributes,
+        progression: { ...firstLevel, experienceToNextLevel: 0 },
+        resourceLimits: { spell_slot_1: 2 },
+      },
     ],
   });
 });
+
+it.each([
+  ['fighter', 1, 0, { ...firstLevel, experienceToNextLevel: 300 }, {}],
+  ['wizard', 1, 200, { ...firstLevel, experienceToNextLevel: 100 }, { spell_slot_1: 2 }],
+  ['cleric', 1, 299, { ...firstLevel, experienceToNextLevel: 1 }, { spell_slot_1: 2 }],
+  ['fighter', 2, 300, atCap, {}],
+  ['cleric', 2, 400, atCap, { spell_slot_1: 3 }],
+  ['wizard', 2, 900, atCap, { spell_slot_1: 3 }],
+  ['fighter', 2, 2_147_483_647, atCap, {}],
+] as const)(
+  'projects %s at level %i with %i XP without changing the source',
+  async (classId, level, experience, progression, resourceLimits) => {
+    const character = { ...hero, classId, level, experience };
+    const record = Object.freeze({ ...character, ...attributes });
+    findUnique.mockResolvedValue({ ...party, characters: [record] });
+    await expect(service.getParty()).resolves.toStrictEqual({
+      ...party,
+      characters: [{ ...character, attributes, progression, resourceLimits }],
+    });
+    expect(findUnique).toHaveBeenCalledOnce();
+  },
+);
 
 it('distinguishes a missing party from an empty one', async () => {
   findUnique.mockResolvedValue(null);

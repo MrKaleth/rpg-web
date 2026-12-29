@@ -2,7 +2,7 @@
 
 RPG web de gestión de grupo y combate PvE por turnos inspirado en el SRD 5.2.1 de D&D 2024. El grupo incluye al protagonista y a compañeros reclutables. La progresión de referencia es de 20 niveles y el combate se desarrolla sin tablero táctico.
 
-Avanza por hitos hacia una primera experiencia jugable de principio a fin (vertical slice). Respeta el alcance del hito en curso. El Hito 7A permite jugar aventuras lineales con desgaste entre encuentros. El Hito 7B añade recompensas persistentes. La subida de nivel corresponde a 7C.
+Avanza por hitos hacia una primera experiencia jugable de principio a fin (vertical slice). Respeta el alcance del hito en curso. El Hito 7A permite jugar aventuras lineales con desgaste entre encuentros. El Hito 7B añade recompensas persistentes. El Hito 7C aplica la [progresión](docs/character-progression.md) hasta nivel 2.
 
 ## Arquitectura y límites
 
@@ -43,6 +43,8 @@ Avanza por hitos hacia una primera experiencia jugable de principio a fin (verti
 
 - Consulta el [flujo de aventuras](docs/adventure-flow.md). Resuelve el contenido por ID y versión. El primer snapshot fija el grupo mediante `source.characterId`. Usa `transitionParty()` para continuar sin restaurar recursos.
 - Conserva las [recompensas de 7B](docs/adventure-rewards.md). Separa definiciones vigentes e históricas. El cierre elegible confirma en una transacción el combate, el intento, el recibo único y los incrementos de oro y XP. Valida el JSONB y los participantes originales, incluidos los caídos.
+- Calcula el nivel y los HP desde las fichas bloqueadas en la misma transacción de la recompensa. Revalida el grupo después de bloquear Party al crear. Conserva el perfil histórico al continuar. Las capacidades y los umbrales proceden de `@rpg/engine`.
+- Usa `npm run progression:check` para diagnosticar. Reserva `npm run progression:reconcile` para una regularización explícita con respaldo y destino confirmado. Nunca regularices al arrancar o al leer el grupo.
 - Respeta el orden relativo de bloqueos de grupo, intento, combate y personajes por UUID. Solo el inicio y los cierres económicos bloquean el grupo. Ejecuta las pruebas económicas con PostgreSQL temporal.
 - Presenta `rewardPreview` y `grantedRewards` por separado. Recupera los saldos actuales con un GET sin caché por activación de `/party`. Evita los incrementos locales.
 - Una victoria intermedia deja el intento activo sin combate activo. El abandono durante combate conserva su snapshot y cierra ambos recursos. Entre encuentros conserva íntegra la victoria anterior.

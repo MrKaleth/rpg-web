@@ -628,6 +628,39 @@ describe('CombatStore', () => {
       http.expectNone(endpoint);
     });
 
+    it('rechecks the active run when the party changed and retries only a read after an outage', () => {
+      reject(start(), 409, 'ADVENTURE_STATE_CONFLICT');
+      expect(store.phase()).toBe('syncing');
+      expectBlocked();
+      http.expectOne({ method: 'GET', url: activeRun }).error(new ProgressEvent('error'));
+      expect(store.canRetry()).toBe(true);
+      store.retry();
+      noActive(http.expectOne({ method: 'GET', url: activeRun }));
+      expect(store.phase()).toBe('idle');
+      expect(store.notice()).toContain('grupo ha cambiado');
+      expect(store.confirmedCombat()).toBeNull();
+      expect(playback.displayState()).toBeNull();
+      http.expectNone((request) => request.method === 'POST');
+      store.createCombat();
+      store.createCombat();
+      http.expectOne({ method: 'POST', url: endpoint }).flush(combatFixture());
+      expect(store.phase()).toBe('ready');
+    });
+
+    it('recovers an existing combat by id after a stale candidate without starting another', () => {
+      reject(start(), 409, 'ADVENTURE_STATE_CONFLICT');
+      http.expectOne(activeRun).flush(runFixture());
+      expectBlocked();
+      const current = combatFixture({ version: 2 });
+      http.expectOne({ method: 'GET', url: byId }).flush(current);
+      expect(store.confirmedCombat()).toEqual(current);
+      expect(store.phase()).toBe('ready');
+      expect(router.navigate).toHaveBeenCalledExactlyOnceWith(['/combat'], {
+        queryParams: { id: COMBAT_ID },
+        replaceUrl: true,
+      });
+    });
+
     it('offers the existing transition instead of another battle when the run has no active combat', () => {
       reject(start(), 409, 'ACTIVE_ADVENTURE_EXISTS');
       const run = runFixture('BETWEEN_ENCOUNTERS');

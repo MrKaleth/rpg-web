@@ -22,9 +22,14 @@
   </div>
   <div class="sheet">
     <h3>{{ hero.name }}</h3>
-    <p class="class-line">
-      {{ role().label }} <span aria-hidden="true"></span> Nivel {{ hero.level }}
-    </p>
+    <div class="profile">
+      <p class="class-line">
+        {{ role().label }} <span aria-hidden="true"></span> Nivel {{ hero.level }}
+      </p>
+      @for (capacity of capacities(); track capacity.id) {
+        <p class="capacity">{{ capacity.label }}</p>
+      }
+    </div>
     <dl class="stats">
       <div>
         <dt><abbr title="Puntos de golpe máximos">PG máximos</abbr></dt>
@@ -49,6 +54,7 @@
         </dd>
       </div>
     </dl>
+    <app-character-progress [character]="hero" />
     <app-character-attributes [attributes]="hero.attributes" />
   </div>
 </article>

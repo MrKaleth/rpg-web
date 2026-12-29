@@ -192,7 +192,7 @@ it('confirms a defeat in the opening before exposing the first combat and its ev
     finishedAt: new Date(500),
     reward: null,
     partyId: input.partyId,
-    party: { characters: [{ id: devCharacters[0].id }] },
+    party: { characters: [devCharacters[0]] },
     combats: [
       {
         id: decision.expectedLastCombatId,

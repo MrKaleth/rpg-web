@@ -15,7 +15,7 @@ import type {
 
 interface Lookup {
   id: string | null;
-  reason: 'enter' | 'conflict' | 'uncertain' | 'navigation' | 'refresh';
+  reason: 'enter' | 'conflict' | 'partyChanged' | 'uncertain' | 'navigation' | 'refresh';
 }
 
 type AdventureUiState =
@@ -175,6 +175,10 @@ export class AdventureStore {
           notice = Array.isArray(content)
             ? 'No hay ninguna aventura activa.'
             : 'La aventura ha cambiado. Hemos actualizado la partida.';
+        if (reason === 'partyChanged')
+          notice = Array.isArray(content)
+            ? 'El grupo ha cambiado. Elige de nuevo una aventura.'
+            : 'El grupo ha cambiado. Hemos recuperado la aventura activa.';
         if (reason === 'uncertain') notice = unconfirmed + ' Hemos consultado el estado actual.';
         if (reason === 'navigation')
           notice = 'No se pudo abrir el combate. Hemos recuperado la aventura.';
@@ -229,7 +233,8 @@ export class AdventureStore {
   private writeFailed(id: string | null, error: unknown): void {
     const failure = classifyError(error);
     if (failure.status === 409) {
-      this.read({ id, reason: 'conflict' });
+      const partyChanged = id === null && failure.code === 'ADVENTURE_STATE_CONFLICT';
+      this.read({ id, reason: partyChanged ? 'partyChanged' : 'conflict' });
       return;
     }
     if (uncertain(failure)) {
