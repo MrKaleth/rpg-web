@@ -14,11 +14,13 @@ import { AdventureRunRepository } from '../src/modules/adventures/adventure-run.
 import { CombatRepository } from '../src/modules/combat/combat.repository.js';
 import { ServerDiceRoller } from '../src/modules/combat/dice-roller.js';
 import type { CombatResponseDto } from '../src/modules/combat/dto/combat-response.dto.js';
+import { PartyModule } from '../src/modules/party/party.module.js';
 
 export const route = '/api/combats';
-const ownerId = randomUUID();
+export const ownerId = randomUUID();
 export const otherId = randomUUID();
 export const partyId = randomUUID();
+export const otherPartyId = randomUUID();
 export const initiative = [20, 12, 8];
 export const firstStrike = [12, 4, 1]; // Cae un goblin y el superviviente falla el ataque.
 const apps = new Set<INestApplication<Server>>();
@@ -61,16 +63,37 @@ beforeEach(async () => {
       await Promise.all([...apps].map((app) => app.close()));
     } finally {
       apps.clear();
+      const fixtureIds = { in: [partyId, otherPartyId] };
       await db.$transaction([
-        db.combat.deleteMany({ where: { adventureRun: { partyId } } }),
-        db.adventureRun.deleteMany({ where: { partyId } }),
-        db.character.deleteMany({ where: { partyId } }),
-        db.party.delete({ where: { id: partyId } }),
+        db.adventureReward.deleteMany({ where: { adventureRun: { partyId: fixtureIds } } }),
+        db.combat.deleteMany({ where: { adventureRun: { partyId: fixtureIds } } }),
+        db.adventureRun.deleteMany({ where: { partyId: fixtureIds } }),
+        db.character.deleteMany({ where: { partyId: fixtureIds } }),
+        db.party.deleteMany({ where: { id: fixtureIds, userId: { in: [ownerId, otherId] } } }),
         db.user.deleteMany({ where: { id: { in: [ownerId, otherId] } } }),
       ]);
     }
   };
 });
+
+// Alterar solo el INSERT permite superar las validaciones de dominio y probar el VARCHAR(100).
+export function failEncounterInsert(index: number, errors: unknown[]) {
+  return db.$extends({
+    query: {
+      combat: {
+        async create({ args, query }) {
+          if (args.data.encounterIndex !== index) return query(args);
+          try {
+            return await query({ ...args, data: { ...args.data, encounterId: 'x'.repeat(101) } });
+          } catch (error) {
+            errors.push(error);
+            throw error;
+          }
+        },
+      },
+    },
+  });
+}
 
 // Solo en la prueba de rollback. La segunda sentencia real encuentra cero filas.
 export function failRunClosure(counts: number[]) {
@@ -94,7 +117,7 @@ export function failRunClosure(counts: number[]) {
   });
 }
 
-export async function start(rolls: number[], client?: ReturnType<typeof failRunClosure>) {
+export async function start(rolls: number[], client?: typeof db | ReturnType<typeof db.$extends>) {
   const dice: DiceRoller = {
     roll(sides) {
       const value = rolls.shift();
@@ -102,7 +125,7 @@ export async function start(rolls: number[], client?: ReturnType<typeof failRunC
       return value;
     },
   };
-  const builder = Test.createTestingModule({ imports: [AdventuresModule] })
+  const builder = Test.createTestingModule({ imports: [AdventuresModule, PartyModule] })
     .overrideProvider(ServerDiceRoller)
     .useValue(dice);
   if (client) builder.overrideProvider(PrismaService).useValue({ client });

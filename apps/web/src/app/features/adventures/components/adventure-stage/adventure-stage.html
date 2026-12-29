@@ -33,6 +33,9 @@
   </div>
   <app-adventure-party [party]="attempt.party" />
   <footer>
+    @if (between && attempt.rewardPreview; as preview) {
+      <app-reward-preview [preview]="preview" [pending]="true" />
+    }
     @if (activity()) {
       <p class="pending" aria-hidden="true">{{ activity() }}</p>
     }

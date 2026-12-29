@@ -46,6 +46,9 @@ export function failureMessage({ status, code }: RequestError): string {
           return 'El contenido de este combate ya no está disponible.';
         case 'COMBAT_ENGINE_ERROR':
           return 'El servidor no pudo resolver el combate.';
+        case 'INVALID_REWARD_RECEIPT':
+        case 'REWARD_STATE_INCONSISTENT':
+          return 'No se pudieron recuperar las recompensas de la aventura. Vuelve a consultar la partida.';
         default:
           return 'El servidor encontró un problema al consultar el combate.';
       }

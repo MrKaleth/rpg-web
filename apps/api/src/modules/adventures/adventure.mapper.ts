@@ -34,6 +34,8 @@ export class AdventureMapper {
       contentVersion: record.contentVersion,
       name: adventure.name,
       type: adventure.type,
+      rewardPreview: adventure.rewards,
+      grantedRewards: run.grantedRewards,
       status: record.status,
       runPhase,
       totalEncounters: adventure.encounters.length,

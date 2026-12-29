@@ -1,5 +1,9 @@
 @let result = run();
-<section [attr.data-phase]="result.runPhase" aria-labelledby="outcome">
+<section
+  [attr.data-phase]="result.runPhase"
+  [class.rewarded]="!!result.grantedRewards"
+  aria-labelledby="outcome"
+>
   <div class="seal" aria-hidden="true">
     <svg viewBox="0 0 24 24">
       @switch (result.runPhase) {
@@ -32,6 +36,25 @@
     Encuentros superados
     <strong>{{ result.completedEncounters }} de {{ result.totalEncounters }}</strong>
   </p>
+  @if (result.grantedRewards; as receipt) {
+    <div class="receipt">
+      <h3>Recompensas obtenidas</h3>
+      <p class="gold">
+        <app-reward-icon kind="gold" />
+        <span
+          ><b>+{{ receipt.gold }} de oro</b> para el grupo</span
+        >
+      </p>
+      <dl>
+        @for (grant of receipt.experienceGrants; track grant.characterId) {
+          <div class="grant">
+            <dt>{{ grant.characterName }}</dt>
+            <dd><app-reward-icon kind="xp" />+{{ grant.xp }} XP</dd>
+          </div>
+        }
+      </dl>
+    </div>
+  }
   <a routerLink="/adventures" class="primary">
     <svg aria-hidden="true" viewBox="0 0 24 24"><use href="combat/icons.svg#book" /></svg>
     Volver al catálogo

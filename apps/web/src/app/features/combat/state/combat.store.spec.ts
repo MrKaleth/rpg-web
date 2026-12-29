@@ -733,6 +733,8 @@ describe('CombatStore', () => {
       [500, 'UNSUPPORTED_SNAPSHOT_VERSION', 'compatible', true],
       [500, 'CONTENT_VERSION_NOT_FOUND', 'contenido', true],
       [500, 'COMBAT_ENGINE_ERROR', 'resolver el combate', true],
+      [500, 'INVALID_REWARD_RECEIPT', 'recompensas', true],
+      [500, 'REWARD_STATE_INCONSISTENT', 'recompensas', true],
       [500, 'INTERNAL_SERVER_ERROR', 'servidor', true],
       [503, 'DATABASE_UNAVAILABLE', 'temporalmente', true],
     ] as const)(

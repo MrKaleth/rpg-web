@@ -7,6 +7,7 @@ import { PartyStore, type PartyError } from '../../state/party.store';
   selector: 'app-party-page',
   imports: [RouterLink, CharacterCard],
   providers: [PartyStore],
+  host: { '(window:pageshow)': 'onPageShow($event)' },
   templateUrl: './party-page.html',
   styleUrl: './party-page.scss',
 })
@@ -23,5 +24,10 @@ export class PartyPage implements OnInit {
 
   ngOnInit(): void {
     this.store.loadParty();
+  }
+
+  protected onPageShow(event: PageTransitionEvent): void {
+    // El historial del navegador puede restaurar el documento sin volver a activar la ruta.
+    if (event.persisted) this.store.refresh();
   }
 }

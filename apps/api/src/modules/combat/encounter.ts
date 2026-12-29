@@ -1,6 +1,6 @@
 import { createCombat, type CombatantInput, type CombatEvent, type DiceRoller } from '@rpg/engine';
 import { AdventureMapper } from '../adventures/adventure.mapper.js';
-import { encounterStatus, inspectRun } from '../adventures/adventure-state.js';
+import { encounterResult, inspectRun } from '../adventures/adventure-state.js';
 import type { RunRecord } from '../adventures/adventure-run.repository.js';
 import type { EncounterResponseDto } from '../adventures/dto/adventure-response.dto.js';
 import type { AdventureDefinition, ContentService } from '../content/content.service.js';
@@ -22,16 +22,14 @@ export function openEncounter(
     context,
     previousCombatId,
   );
-  const { status, runStatus } = encounterStatus(snapshot, index, adventure.encounters.length);
-  return {
-    events,
-    write: { encounterId: adventure.encounters[index].id, snapshot, status, runStatus },
-  };
+  return { events, write: encounterResult(adventure, index, snapshot).write };
 }
 
 export function combatView(run: Run, combat: Run['last'], dice: DiceRoller) {
   const { adventure, record } = run;
   return {
+    partyId: record.partyId,
+    definition: adventure,
     combatId: combat.id,
     adventureRunId: record.id,
     version: combat.version,

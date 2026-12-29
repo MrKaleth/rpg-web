@@ -1,0 +1,9 @@
+<p class="label">{{ pending() ? 'Solo al completar la aventura' : 'Recompensa prevista' }}</p>
+<div>
+  <p class="gold">
+    <strong><app-reward-icon kind="gold" />{{ preview().gold }} de oro</strong> para el grupo
+  </p>
+  <p class="xp">
+    <strong><app-reward-icon kind="xp" />{{ preview().xpPerCharacter }} XP</strong> por personaje
+  </p>
+</div>

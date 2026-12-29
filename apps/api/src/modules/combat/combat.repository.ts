@@ -1,24 +1,23 @@
-import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Inject, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service.js';
+import { ContentService } from '../content/content.service.js';
 import { isRunConflict, rethrowTransactionError } from '../adventures/run-errors.js';
 import {
-  finishRun,
+  finishEncounter,
   insertEncounter,
-  lockRun,
+  lockEncounter,
+  lockParty,
   readRun,
   runSelect,
   updateCombat,
   writeRun,
+  withReceipt,
   type CombatWrite,
   type RunRecord,
 } from '../adventures/run-persistence.js';
 
 interface NewCombat extends CombatWrite {
-  partyId: string;
   expectedRunCount: number;
-  adventureId: string;
-  contentVersion: string;
-  encounterId: string;
   legacy: boolean;
 }
 
@@ -31,13 +30,16 @@ interface CombatUpdate extends CombatWrite {
 
 @Injectable()
 export class CombatRepository {
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(ContentService) private readonly content: ContentService,
+  ) {}
 
   getParty(userId: string) {
     return this.prisma.client
       .$transaction(
-        (tx) =>
-          tx.party.findUnique({
+        async (tx) => {
+          const party = await tx.party.findUnique({
             where: { userId },
             select: {
               id: true,
@@ -65,7 +67,11 @@ export class CombatRepository {
                 select: runSelect,
               },
             },
-          }),
+          });
+          if (!party) return null;
+          const active = party.adventureRuns[0];
+          return { ...party, adventureRuns: active ? [await withReceipt(tx, active)] : [] };
+        },
         { isolationLevel: 'RepeatableRead' },
       )
       .catch(rethrowTransactionError);
@@ -82,11 +88,7 @@ export class CombatRepository {
     const { userId, partyId, adventureId, contentVersion } = input;
     try {
       const saved = await writeRun(this.prisma.client, async (tx) => {
-        const locked = await tx.$queryRaw<{ id: string }[]>`
-          SELECT id FROM parties WHERE id = ${partyId}::uuid AND user_id = ${userId}::uuid
-          FOR UPDATE
-        `;
-        if (!locked.length) throw new NotFoundException({ code: 'PARTY_NOT_FOUND' });
+        await lockParty(tx, input);
         // Una derrota inmediata ya no figura en el índice de aventuras activas.
         // Tras esperar al otro inicio, su intento sí cuenta en el historial del grupo.
         const currentCount = await tx.adventureRun.count({ where: { partyId } });
@@ -105,6 +107,7 @@ export class CombatRepository {
           tx,
           { ...input, adventureRunId: run.id, encounterIndex: 0 },
           run.startedAt,
+          this.content,
         );
       });
       if (saved) return saved;
@@ -136,7 +139,7 @@ export class CombatRepository {
         status: 'ACTIVE',
       } as const;
       const code = 'COMBAT_VERSION_CONFLICT';
-      const startedAt = await lockRun(tx, input, expected, code);
+      const startedAt = await lockEncounter(tx, input, expected, code, this.content);
       await updateCombat(
         tx,
         input,
@@ -144,7 +147,7 @@ export class CombatRepository {
         { status: input.status, snapshot: input.snapshot },
         code,
       );
-      await finishRun(tx, input, input.runStatus, startedAt, code);
+      await finishEncounter(tx, input, startedAt, code, this.content);
     });
   }
 }

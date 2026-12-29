@@ -164,7 +164,7 @@ Una sola petición puede incluir la acción del personaje, el final de su turno,
 
 ## Concurrencia optimista y atomicidad
 
-La comparación inicial de `expectedVersion` descarta pronto una decisión obsoleta. El repositorio bloquea la fila de la aventura, relee la situación y exige una escritura condicional mediante `updateMany`. La misma sentencia debe encontrar el identificador, la versión y el estado `ACTIVE` del combate y verificar la asociación con la aventura activa del propietario. La actualización sustituye el snapshot, asigna el estado e incrementa la versión en uno.
+La comparación inicial de `expectedVersion` descarta pronto una decisión obsoleta. Si hay una recompensa prevista para esa victoria final, el repositorio bloquea primero el grupo. En todos los casos bloquea la fila de la aventura, relee la situación y exige una escritura condicional mediante `updateMany`. La misma sentencia debe encontrar el identificador, la versión y el estado `ACTIVE` del combate y verificar la asociación con la aventura activa del propietario. La actualización sustituye el snapshot, asigna el estado e incrementa la versión en uno.
 
 ```mermaid
 sequenceDiagram
@@ -205,7 +205,7 @@ stateDiagram-v2
     Lost --> [*]
 ```
 
-Para cerrar la aventura tras una decisión, la transacción exige exactamente una fila modificada en la escritura condicional del combate y después otra en la de su aventura activa. La segunda actualiza el estado y `finishedAt`. Si falla, la excepción revierte también el snapshot, el estado del combate y el incremento de versión. El grupo conserva el oro, la experiencia, el nivel y los atributos de sus personajes.
+Para cerrar la aventura tras una decisión, la transacción exige exactamente una fila modificada en la escritura condicional del combate y después otra en la de su aventura activa. La segunda actualiza el estado y `finishedAt`. Si falla, la excepción revierte también el snapshot, el estado del combate y el incremento de versión. En la guarida 1.1.0, la victoria final también exige el [recibo y los incrementos económicos](adventure-rewards.md#cierre-transaccional) en esa transacción. Las demás resoluciones conservan los saldos. Siempre se mantienen los niveles y los atributos de los personajes.
 
 ## Respuesta, menú y eventos efímeros
 

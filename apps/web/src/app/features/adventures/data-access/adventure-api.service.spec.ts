@@ -8,7 +8,7 @@ import {
   runFixture,
   trainingFixture,
 } from '../testing/adventure.fixture';
-import { AdventureApiService } from './adventure-api.service';
+import { AdventureApiService, InvalidRewardData } from './adventure-api.service';
 
 const runs = '/api/adventure-runs';
 const current = runs + '/' + RUN_ID;
@@ -59,6 +59,58 @@ describe('AdventureApiService', () => {
     expect(result).toHaveBeenNthCalledWith(2, runFixture('ABANDONED'));
   });
 
+  it('passes through the confirmed receipt without replacing its values from the preview', () => {
+    const result = vi.fn();
+    const run = runFixture('COMPLETED');
+    const historical = {
+      ...run,
+      adventureId: 'old-ruins',
+      rewardPreview: { gold: 70, xpPerCharacter: 300 },
+    };
+    api.getById(RUN_ID).subscribe(result);
+    http.expectOne({ method: 'GET', url: current }).flush(historical);
+    expect(result).toHaveBeenCalledExactlyOnceWith(historical);
+    expect(Object.isFrozen(run.grantedRewards?.experienceGrants)).toBe(true);
+  });
+
+  it('rejects malformed previews in the catalog and active run', () => {
+    const error = vi.fn();
+    const next = vi.fn();
+    const rewardPreview = { gold: 1, xpPerCharacter: -1 };
+    api.catalog().subscribe({ error, next });
+    http.expectOne('/api/adventures').flush([{ ...adventureFixture(), rewardPreview }]);
+    api.active().subscribe({ error, next });
+    http.expectOne(runs + '/active').flush({ ...runFixture(), rewardPreview });
+    expect(next).not.toHaveBeenCalled();
+    expect(error).toHaveBeenCalledTimes(2);
+    expect(error).toHaveBeenCalledWith(expect.any(InvalidRewardData));
+  });
+
+  it('rejects malformed grants instead of publishing a partial or empty receipt', () => {
+    const run = runFixture('COMPLETED');
+    const receipt = run.grantedRewards;
+    if (!receipt) throw new Error('Expected receipt');
+    const [grant] = receipt.experienceGrants;
+    const invalid = [
+      { gold: -1 },
+      { grantedAt: 'invalid' },
+      { experienceGrants: [] },
+      { experienceGrants: {} },
+      { experienceGrants: [grant, grant] },
+      { experienceGrants: [{ ...grant, xp: 1.5 }] },
+      { experienceGrants: [{ ...grant, characterId: 'p1' }] },
+      { experienceGrants: [{ ...grant, characterName: '  ' }] },
+    ];
+    for (const change of invalid) {
+      const error = vi.fn();
+      const next = vi.fn();
+      api.getById(RUN_ID).subscribe({ error, next });
+      http.expectOne(current).flush({ ...run, grantedRewards: { ...receipt, ...change } });
+      expect(next).not.toHaveBeenCalled();
+      expect(error).toHaveBeenCalledExactlyOnceWith(expect.any(InvalidRewardData));
+    }
+  });
+
   it('sends the adventure id alone and shares exactly one start including late subscribers', () => {
     const result = vi.fn();
     const operation = api.start('goblin-hideout');
@@ -73,7 +125,14 @@ describe('AdventureApiService', () => {
   });
 
   it('posts only the expected last combat id and version for both decisions', () => {
-    const untrusted = { ...decision, partyId: 'other', currentHp: 100, encounterIndex: 7 };
+    const untrusted = {
+      ...decision,
+      partyId: 'other',
+      currentHp: 100,
+      encounterIndex: 7,
+      gold: 123,
+      xp: 456,
+    };
     const result = vi.fn();
     api.continue(RUN_ID, untrusted).subscribe(result);
     const proceed = http.expectOne({ method: 'POST', url: current + '/continue' });

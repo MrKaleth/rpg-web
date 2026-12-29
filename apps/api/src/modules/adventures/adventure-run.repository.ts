@@ -1,10 +1,12 @@
 import { ConflictException, Inject, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service.js';
+import { ContentService } from '../content/content.service.js';
 import { isRunConflict } from './run-errors.js';
 import {
   finishRun,
   insertEncounter,
   lockRun,
+  lockEncounter,
   readRun,
   savedRun,
   updateCombat,
@@ -23,9 +25,7 @@ interface CurrentRun {
   encounterIndex: number;
 }
 
-interface Continuation extends CurrentRun, CombatWrite {
-  encounterId: string;
-}
+type Continuation = CurrentRun & CombatWrite;
 
 interface Abandonment extends CurrentRun {
   status: 'ACTIVE' | 'VICTORY';
@@ -35,7 +35,10 @@ const conflict = 'ADVENTURE_STATE_CONFLICT';
 
 @Injectable()
 export class AdventureRunRepository {
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(ContentService) private readonly content: ContentService,
+  ) {}
 
   findRun(userId: string, runId?: string): Promise<RunRecord | null> {
     return readRun(
@@ -48,7 +51,7 @@ export class AdventureRunRepository {
   async continue(input: Continuation): Promise<RunRecord> {
     try {
       return await writeRun(this.prisma.client, async (tx) => {
-        const startedAt = await lockRun(
+        const startedAt = await lockEncounter(
           tx,
           input,
           {
@@ -58,8 +61,9 @@ export class AdventureRunRepository {
             status: 'VICTORY',
           },
           conflict,
+          this.content,
         );
-        return insertEncounter(tx, input, startedAt);
+        return insertEncounter(tx, input, startedAt, this.content);
       });
     } catch (error) {
       if (isRunConflict(error, 'Combat')) throw new ConflictException({ code: conflict });
@@ -75,7 +79,7 @@ export class AdventureRunRepository {
         encounterIndex: input.encounterIndex,
         status: input.status,
       };
-      const startedAt = await lockRun(tx, input, expected, conflict);
+      const { startedAt } = await lockRun(tx, input, expected, conflict);
       if (input.status === 'ACTIVE') {
         await updateCombat(tx, input, expected, { status: 'ABANDONED' }, conflict);
       }

@@ -3,14 +3,22 @@ import { abilityDefinitionSchema } from '@rpg/engine';
 import { z } from 'zod';
 import {
   goblinHideout,
+  goblinHideoutV1_0_0,
   trainingGround,
   type AdventureDefinition,
   type CombatContent,
 } from './training.js';
 
-export type { AdventureDefinition, CombatContent, EncounterDefinition } from './training.js';
+export type {
+  AdventureDefinition,
+  CombatContent,
+  EncounterDefinition,
+  RewardDefinition,
+} from './training.js';
 
-const catalog: readonly AdventureDefinition[] = [trainingGround, goblinHideout];
+// La pertenencia a esta lista determina la vigencia, al margen del orden y la numeración.
+const current: readonly AdventureDefinition[] = [trainingGround, goblinHideout];
+const historical: readonly AdventureDefinition[] = [goblinHideoutV1_0_0];
 const identifier = z
   .string()
   .max(100)
@@ -25,18 +33,28 @@ const encounterSchema = z.strictObject({
   enemyIds: z.array(identifier).min(1),
 });
 
-const adventureSchema = z.object({
-  adventureId: identifier,
-  contentVersion: version,
-  name: z.string().regex(/\S/),
-  description: z.string().regex(/\S/),
-  type: z.enum(['TRAINING', 'ADVENTURE']),
-  encounters: z
-    .array(encounterSchema)
-    .min(1)
-    .max(32768)
-    .refine((entries) => new Set(entries.map(({ id }) => id)).size === entries.length),
-});
+const rewardsSchema = z
+  .strictObject({
+    gold: z.int32().nonnegative(),
+    xpPerCharacter: z.int32().nonnegative(),
+  })
+  .refine(({ gold, xpPerCharacter }) => gold > 0 || xpPerCharacter > 0);
+
+const adventureSchema = z
+  .object({
+    adventureId: identifier,
+    contentVersion: version,
+    name: z.string().regex(/\S/),
+    description: z.string().regex(/\S/),
+    type: z.enum(['TRAINING', 'ADVENTURE']),
+    rewards: rewardsSchema.nullable(),
+    encounters: z
+      .array(encounterSchema)
+      .min(1)
+      .max(32768)
+      .refine((entries) => new Set(entries.map(({ id }) => id)).size === entries.length),
+  })
+  .refine(({ type, rewards }) => type !== 'TRAINING' || rewards === null);
 
 function invalidContent(): never {
   throw new InternalServerErrorException({ code: 'INVALID_CONTENT' });
@@ -88,12 +106,19 @@ export function validateContent(content: CombatContent): void {
   }
 }
 
-export function validateCatalog(adventures: readonly AdventureDefinition[]): void {
-  const ids = new Set<string>();
-  for (const adventure of adventures) {
-    if (!adventureSchema.safeParse(adventure).success || ids.has(adventure.adventureId))
+export function validateCatalog(
+  active: readonly AdventureDefinition[],
+  archived: readonly AdventureDefinition[] = [],
+): void {
+  const ids = new Set(active.map((entry) => entry.adventureId));
+  if (!ids.size || ids.size !== active.length) invalidContent();
+  const versions = new Set<string>();
+  for (const adventure of [...active, ...archived]) {
+    if (!adventureSchema.safeParse(adventure).success || !ids.has(adventure.adventureId))
       invalidContent();
-    ids.add(adventure.adventureId);
+    const key = `${adventure.adventureId}@${adventure.contentVersion}`;
+    if (versions.has(key)) invalidContent();
+    versions.add(key);
     for (const encounter of adventure.encounters) validateContent({ ...adventure, encounter });
   }
 }
@@ -108,25 +133,28 @@ function freezeContent(value: object): void {
 @Injectable()
 export class ContentService {
   constructor() {
-    validateCatalog(catalog);
-    freezeContent(catalog);
+    validateCatalog(current, historical);
+    freezeContent(current);
+    freezeContent(historical);
   }
 
   catalog(): readonly AdventureDefinition[] {
-    return catalog;
+    return current;
   }
 
   adventure(adventureId: string, contentVersion?: string): AdventureDefinition {
-    const adventure = catalog.find((item) => item.adventureId === adventureId);
+    const adventure = current.find((item) => item.adventureId === adventureId);
     if (contentVersion === undefined) {
       if (!adventure) throw new NotFoundException({ code: 'ADVENTURE_NOT_FOUND' });
       return adventure;
     }
     if (!adventure) throw new InternalServerErrorException({ code: 'CONTENT_NOT_FOUND' });
-    if (adventure.contentVersion !== contentVersion) {
-      throw new InternalServerErrorException({ code: 'CONTENT_VERSION_NOT_FOUND' });
-    }
-    return adventure;
+    if (adventure.contentVersion === contentVersion) return adventure;
+    const saved = historical.find(
+      (item) => item.adventureId === adventureId && item.contentVersion === contentVersion,
+    );
+    if (!saved) throw new InternalServerErrorException({ code: 'CONTENT_VERSION_NOT_FOUND' });
+    return saved;
   }
 
   encounter(adventure: AdventureDefinition, index: number): CombatContent {
@@ -137,7 +165,7 @@ export class ContentService {
   }
 
   training(): CombatContent {
-    return this.encounter(trainingGround, 0);
+    return this.encounter(this.adventure(trainingGround.adventureId), 0);
   }
 
   resolve(adventureId: string, contentVersion: string, encounterId: string): CombatContent {

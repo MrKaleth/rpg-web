@@ -2,7 +2,7 @@ import { ConflictException, Inject, Injectable, NotFoundException } from '@nestj
 import { executeAction, type DiceRoller } from '@rpg/engine';
 import { ContentService } from '../content/content.service.js';
 import { CurrentUserService, withUser } from '../users/current-user.service.js';
-import { inspectRun, encounterStatus } from '../adventures/adventure-state.js';
+import { inspectRun, encounterResult } from '../adventures/adventure-state.js';
 import type { EncounterResponseDto } from '../adventures/dto/adventure-response.dto.js';
 import { CombatMapper } from './combat.mapper.js';
 import { CombatRepository } from './combat.repository.js';
@@ -49,8 +49,6 @@ export class CombatService {
         userId,
         partyId: party.id,
         expectedRunCount: party._count.adventureRuns,
-        adventureId,
-        contentVersion: adventure.contentVersion,
         legacy,
         ...write,
       });
@@ -84,25 +82,24 @@ export class CombatService {
       const actorId = snapshot.initiativeOrder[snapshot.turnIndex];
       const action = { ...request.action, actorId };
       const turn = resolveTurn(() => executeAction(snapshot, action, context), context, combatId);
-      const { status, runStatus, runPhase } = encounterStatus(
-        turn.snapshot,
+      const { write, runPhase } = encounterResult(
+        current.definition,
         adventure.encounterIndex,
-        adventure.totalEncounters,
+        turn.snapshot,
       );
       await this.repository.save({
+        partyId: current.partyId,
         userId,
         combatId,
         adventureRunId: current.adventureRunId,
         expectedVersion,
         encounterIndex: adventure.encounterIndex,
-        snapshot: turn.snapshot,
-        status,
-        runStatus,
+        ...write,
       });
       return CombatMapper.toResponse({
         ...current,
         ...turn,
-        status,
+        status: write.status,
         adventure: { ...adventure, runPhase },
         version: expectedVersion + 1,
       });

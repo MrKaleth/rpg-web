@@ -19,6 +19,11 @@ describe('AdventureStage', () => {
     expect(page.textContent).toContain('Encuentro superado');
     expect(page.textContent).toContain('Patrulla de goblins');
     expect(page.textContent).toContain('El jefe de la guarida');
+    const preview = page.querySelector('app-reward-preview');
+    expect(preview?.textContent).toContain('Solo al completar la aventura');
+    expect(preview?.textContent).toContain('25 de oro para el grupo');
+    expect(preview?.textContent).toContain('100 XP por personaje');
+    expect(page.textContent).not.toMatch(/Recompensas obtenidas|\+25|\+100/);
     const progress = page.querySelector('[aria-label="Encuentros superados"]');
     expect(progress?.getAttribute('aria-valuenow')).toBe('1');
     expect(progress?.getAttribute('aria-valuemax')).toBe('2');
@@ -35,6 +40,17 @@ describe('AdventureStage', () => {
     ).toBe('0');
     expect(page.querySelectorAll('.recovery')).toHaveLength(1);
     expect(page.querySelector('a')).toBeNull();
+  });
+
+  it('preserves the original transition for historical runs without rewards', () => {
+    const { page } = render({
+      ...runFixture('BETWEEN_ENCOUNTERS'),
+      contentVersion: '1.0.0',
+      rewardPreview: null,
+    });
+    expect(page.querySelector('app-reward-preview,.receipt')).toBeNull();
+    expect(page.textContent).toContain('Continuar aventura');
+    expect(page.textContent).toContain('Volverá con 1 HP al continuar');
   });
 
   it('does not infer recovery or operations from HP, totals or encounter numbers', () => {

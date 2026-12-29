@@ -171,6 +171,11 @@ dd.long {
     sans-serif;
 }
 
+.experience dd {
+  color: #d7e7ff;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
 dd svg {
   width: 1.25rem;
   flex-shrink: 0;

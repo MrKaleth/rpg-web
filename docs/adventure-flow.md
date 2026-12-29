@@ -1,6 +1,6 @@
 # Hito 7A · Aventuras lineales
 
-El jugador elige una aventura, resuelve cada combate y decide cuándo continuar. Puede regresar al grupo sin abandonar el intento. Los HP y recursos cambian solo durante ese intento. El oro, la experiencia, el nivel y los atributos permanentes quedan intactos.
+El jugador elige una aventura, resuelve cada combate y decide cuándo continuar. Puede regresar al grupo sin abandonar el intento. Los HP y recursos cambian solo durante ese intento. Desde 7B la victoria final de una guarida nueva concede [oro y experiencia](adventure-rewards.md). El nivel y los atributos permanentes quedan intactos.
 
 ## Definición, intento y encuentro
 
@@ -34,9 +34,9 @@ El [catálogo](../apps/api/src/modules/content/training.ts) contiene definicione
 | Aventura                                     | Versión | Índice 0                              | Índice 1                               |
 | -------------------------------------------- | ------- | ------------------------------------- | -------------------------------------- |
 | Campo de entrenamiento (`training-ground`)   | 1.0.0   | Patrulla de goblins (`goblin-patrol`) | —                                      |
-| La guarida de los goblins (`goblin-hideout`) | 1.0.0   | La misma patrulla                     | El jefe de la guarida (`goblin-chief`) |
+| La guarida de los goblins (`goblin-hideout`) | 1.1.0   | La misma patrulla                     | El jefe de la guarida (`goblin-chief`) |
 
-Cada `AdventureRun` materializa un intento. Cada `Combat` pertenece a un índice único dentro del intento y comienza con revisión 0. La [migración](../apps/api/prisma/migrations/20261229175913_add_abandoned_combat_status/migration.sql) ejecuta únicamente `ALTER TYPE "combat_status" ADD VALUE 'ABANDONED'`. El estado de aventuras ya admitía ese valor. Se conservan las restricciones de la [migración inicial](database.md#sql-manual) y la estructura del snapshot en versión 1.
+La versión 1.0.0 de la guarida sigue disponible para consultar y continuar los intentos históricos sin recompensa. Cada `AdventureRun` materializa un intento. Cada `Combat` pertenece a un índice único dentro del intento y comienza con revisión 0. La [migración](../apps/api/prisma/migrations/20261229175913_add_abandoned_combat_status/migration.sql) ejecuta únicamente `ALTER TYPE "combat_status" ADD VALUE 'ABANDONED'`. El estado de aventuras ya admitía ese valor. Se conservan las restricciones de la [migración inicial](database.md#sql-manual) y la estructura del snapshot en versión 1.
 
 ## Grupo y desgaste
 
@@ -100,7 +100,7 @@ Los GET validan cada JSONB y sus referencias, participantes, pertenencia al grup
 
 1. El servidor obtiene el usuario de desarrollo y usa lecturas `RepeatableRead` para reunir filas relacionadas en una misma vista. Calcula la transición del motor y valida el resultado antes de bloquear.
 2. Al crear, todavía no hay fila de intento que bloquear. La transacción `ReadCommitted` bloquea la fila de la party propia y vuelve a contar sus intentos. Si el total difiere del observado en la lectura preliminar, otro inicio ya se confirmó y se devuelve 409. Esto cubre la derrota automática, que puede liberar el índice parcial de intento activo antes de despertar al segundo escritor. El inicio válido inserta juntos el intento activo y el combate y, si procede, cierra el intento en la misma transacción.
-3. En una acción, continuación o abandono se bloquea primero la fila del intento propio mediante `SELECT … FOR UPDATE OF r` parametrizado. Tras esperar se relee el historial en otra sentencia de la misma transacción. Se comprueban estado activo, último ID, índice, estado de combate y revisión. Así se detecta una continuación incluso cuando la victoria anterior sigue en la misma versión.
+3. Si la acción o continuación puede conceder una recompensa, se bloquea primero la party propia. En toda acción, continuación o abandono se bloquea la fila del intento propio mediante `SELECT … FOR UPDATE OF r` parametrizado. Tras esperar se relee el historial en otra sentencia de la misma transacción. Se comprueban estado activo, último ID, índice, estado de combate y revisión. Así se detecta una continuación incluso cuando la victoria anterior sigue en la misma versión.
 4. Se inserta el siguiente combate o se actualiza condicionalmente el combate activo. Al cerrar el intento se comprueba de nuevo que siga activo y pertenezca al usuario. Una actualización que no afecta exactamente a una fila revierte todas las escrituras. La API solo entrega los eventos al confirmar.
 5. La petición perdedora recibe 409. Para decidir otra vez hace falta leer el estado actual. No se repiten decisiones ni tiradas automáticamente.
 
@@ -132,7 +132,7 @@ Una violación ajena a esos casos conserva su tratamiento de error interno. Los 
 
 ## Contrato HTTP
 
-Todas las rutas llevan el prefijo `/api`. Las escrituras reciben objetos JSON estrictos. El [contrato de aventuras](../apps/api/src/modules/adventures/dto/adventure-response.dto.ts) y el [contrato de combate](../apps/api/src/modules/combat/dto/combat-response.dto.ts) omiten los identificadores persistentes de personajes y las definiciones internas.
+Todas las rutas llevan el prefijo `/api`. Las escrituras reciben objetos JSON estrictos. El [contrato de aventuras](../apps/api/src/modules/adventures/dto/adventure-response.dto.ts) y el [contrato de combate](../apps/api/src/modules/combat/dto/combat-response.dto.ts) omiten las definiciones internas. El UUID persistente del personaje se expone en cada entrada del recibo de aventura. El combate mantiene los ID locales.
 
 | Método | Ruta                              | Respuesta satisfactoria                                    |
 | ------ | --------------------------------- | ---------------------------------------------------------- |
@@ -159,6 +159,9 @@ Extracto de una respuesta 201 con identificadores de ejemplo
 {
   "run": {
     "id": "a66c9b0c-cb34-4d60-a8f2-4c358209529a",
+    "contentVersion": "1.1.0",
+    "rewardPreview": { "gold": 25, "xpPerCharacter": 100 },
+    "grantedRewards": null,
     "runPhase": "IN_COMBAT",
     "operations": ["RESUME_COMBAT", "ABANDON"]
   },
@@ -243,4 +246,4 @@ Ni el servidor ni el navegador reenvían el POST por su cuenta. Si la lectura ta
 - Para reproducir la prueba manual, usar la API compilada con `npm run start:api` y en otra terminal `npm run dev:web` tras `npm run build`. Mantener la misma base y usuario de prueba. Consultar salud directa y por proxy. Superar la patrulla, anotar el último ID, versión, recursos y HP, cerrar Chrome y reiniciar solo NestJS. Volver a abrir `/adventures`, comparar la situación y continuar. En la red debe verse un POST de continuación sin GET inmediato del combate. Comprobar el resultado por ID y las dos formas de abandono.
 - El usuario de desarrollo sigue siendo provisional. La actualización entre pestañas ocurre al consultar o al resolver un conflicto. No hay historial navegable de todos los intentos.
 
-En el Hito 7B, la transición final de la aventura a `COMPLETED` es el punto para integrar la concesión única de recompensas dentro de la transacción. Aquí solo se confirma el desenlace.
+La transición final recompensable a `COMPLETED` confirma la concesión única dentro de la misma transacción. Consulta las [pruebas de concurrencia y rollback](adventure-rewards.md#verificación-y-protección-de-datos).

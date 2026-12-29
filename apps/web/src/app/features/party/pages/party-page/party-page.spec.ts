@@ -43,8 +43,92 @@ describe('PartyPage', () => {
     }
     const labels = Array.from(page.querySelectorAll('dt'), (dt) => dt.textContent.trim());
     const values = Array.from(page.querySelectorAll('dd'), (dd) => Number(dd.textContent));
-    expect(labels).toEqual(['PG máximos', 'Experiencia', 'FUE', 'DES', 'CON', 'INT', 'SAB', 'CAR']);
+    expect(labels).toEqual([
+      'PG máximos',
+      'XP acumulada',
+      'FUE',
+      'DES',
+      'CON',
+      'INT',
+      'SAB',
+      'CAR',
+    ]);
+    expect(card?.querySelector('.experience abbr')?.getAttribute('aria-label')).toBe('Experiencia');
     expect(values).toEqual([35, 1280, 17, 11, 15, 9, 13, 8]);
+  });
+
+  it('keeps long names and large balances accessible with the level supplied by the server', async () => {
+    const { fixture, page, request } = render();
+    const name = 'Adelina de la Frontera de los Bosques del Norte';
+    const amount = 2_147_483_647;
+    request.flush({
+      ...partyFixture,
+      gold: amount,
+      characters: [{ ...characterFixture, name, level: 1, experience: amount }],
+    });
+    await fixture.whenStable();
+    expect(page.querySelector('.gold')?.textContent.trim()).toBe(amount + ' de oro');
+    expect(page.querySelector('h3')?.textContent).toBe(name);
+    expect(page.querySelector('.class-line')?.textContent).toContain('Nivel 1');
+    expect(page.querySelector('.experience dd')?.textContent.trim()).toBe(String(amount));
+    expect(page.querySelector('[role=progressbar],progress')).toBeNull();
+    for (const selector of ['.gold', '.experience dd']) {
+      const value = page.querySelector(selector);
+      expect(value?.closest('[aria-hidden=true]')).toBeNull();
+      expect(value?.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
+    }
+  });
+
+  it('revalidates only persisted page restorations and never leaves old balances during retry', async () => {
+    const { fixture, page, http, request } = render();
+    const show = (persisted: boolean) => {
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted }));
+      fixture.detectChanges();
+    };
+    show(false);
+    http.expectNone('/api/party');
+    request.flush(partyFixture);
+    await fixture.whenStable();
+    expect(page.textContent).toContain('73 de oro');
+    show(false);
+    http.expectNone('/api/party');
+
+    show(true);
+    expect(page.querySelector('[role=status]')?.textContent).toContain('Cargando grupo');
+    expect(page.querySelector('.summary,article')).toBeNull();
+    http.expectOne('/api/party').error(new ProgressEvent('error'));
+    await fixture.whenStable();
+    expect(page.querySelector('[role=alert]')).toBeTruthy();
+    expect(page.querySelector('.summary,article')).toBeNull();
+    const retry = page.querySelector('button');
+    retry?.click();
+    retry?.click();
+    http.expectOne('/api/party').flush({ ...partyFixture, gold: 98 });
+    await fixture.whenStable();
+    expect(page.textContent).toContain('98 de oro');
+    expect(page.querySelector('[role=alert]')).toBeNull();
+    fixture.destroy();
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    http.expectNone('/api/party');
+  });
+
+  it('refetches from an empty view on component recreation as on a full reload', async () => {
+    const first = render();
+    first.request.flush(partyFixture);
+    await first.fixture.whenStable();
+    first.fixture.destroy();
+
+    const next = render();
+    expect(next.page.querySelector('.summary,article')).toBeNull();
+    next.request.flush({
+      ...partyFixture,
+      gold: 100,
+      characters: [{ ...characterFixture, level: 1, experience: 400 }],
+    });
+    await next.fixture.whenStable();
+    expect(next.page.textContent).toContain('100 de oro');
+    expect(next.page.querySelector('.experience dd')?.textContent.trim()).toBe('400');
+    expect(next.page.querySelector('.class-line')?.textContent).toContain('Nivel 1');
   });
 
   it('preserves active order and places reserves and unknown classes in the correct section', async () => {

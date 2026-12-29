@@ -1,8 +1,10 @@
 import { Component, input, output } from '@angular/core';
 import type { AdventureDto } from '../../models/adventure.model';
+import { RewardPreview } from '../reward-preview/reward-preview';
 
 @Component({
   selector: 'app-adventure-catalog',
+  imports: [RewardPreview],
   templateUrl: './adventure-catalog.html',
   styleUrl: './adventure-catalog.scss',
 })

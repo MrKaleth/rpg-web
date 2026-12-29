@@ -4,7 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { routes } from '../../../../app.routes';
-import { runFixture } from '../../../adventures/testing/adventure.fixture';
+import { encounterFixture, runFixture } from '../../../adventures/testing/adventure.fixture';
 import { partyFixture } from '../../../party/testing/party.fixture';
 import { CombatPlaybackService } from '../../playback/combat-playback.service';
 import { CombatStore } from '../../state/combat.store';
@@ -138,6 +138,59 @@ describe('Combat routing', () => {
     expect(playback.displayState()?.activeCombatantId).toBe('p3');
     expect(playback.log()).toEqual([]);
   });
+
+  it.each(['conflict', 'lost response'])(
+    'recovers the final combat and its confirmed receipt after %s without replay or resubmission',
+    async (failure) => {
+      const { combat } = structuredClone(encounterFixture(1));
+      combat.events = [];
+      combat.state.combatants['e2'].currentHp = 0;
+      combat.state.combatants['e1'].currentHp = 2;
+      const path = '/api/combats/' + combat.combatId;
+      await harness.navigateByUrl('/combat?id=' + combat.combatId, CombatPage);
+      const { store, playback, page } = context();
+      http.expectOne({ method: 'GET', url: path }).flush(combat);
+      store.selectAbility('sword-strike');
+      store.selectTarget('e1');
+      const submission = http.expectOne({ method: 'POST', url: path + '/actions' });
+      if (failure === 'conflict') {
+        submission.flush(
+          { code: 'COMBAT_VERSION_CONFLICT' },
+          { status: 409, statusText: 'Conflict' },
+        );
+      } else {
+        submission.error(new ProgressEvent('error'));
+      }
+      expect(store.phase()).toBe('syncing');
+      expect(store.canAct()).toBe(false);
+      const final = structuredClone(combat);
+      final.version++;
+      final.status = 'VICTORY';
+      final.runPhase = 'COMPLETED';
+      final.availableActions = [];
+      final.state.phase = 'FINISHED';
+      final.state.activeCombatantId = null;
+      final.state.outcome = 'VICTORY';
+      final.state.combatants['e1'].currentHp = 0;
+      http.expectOne({ method: 'GET', url: path }).flush(final);
+      harness.detectChanges();
+      expect(store.phase()).toBe('finished');
+      expect(playback.log().map((entry) => entry.kind)).toEqual(['info']);
+      expect(store.confirmedCombat()?.events).toEqual([]);
+      const destination = page.querySelector('app-combat-result a')?.getAttribute('href');
+      expect(destination).toBe('/adventures?run=' + combat.adventureRunId);
+      if (!destination) throw new Error('Expected an adventure link');
+      await harness.navigateByUrl(destination);
+      const result = runFixture('COMPLETED');
+      http.expectOne({ method: 'GET', url: '/api/adventure-runs/' + result.id }).flush(result);
+      harness.detectChanges();
+      const receipt = harness.routeNativeElement?.querySelector('app-adventure-result');
+      expect(receipt?.textContent).toContain('Recompensas obtenidas');
+      expect(receipt?.textContent).toContain('+25 de oro');
+      expect(receipt?.textContent?.match(/\+100 XP/g)).toHaveLength(3);
+      http.expectNone((request) => request.method === 'POST');
+    },
+  );
 
   it.each([
     ['invalid', 0],

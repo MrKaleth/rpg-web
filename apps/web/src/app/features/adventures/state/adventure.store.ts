@@ -2,9 +2,9 @@ import { computed, DestroyRef, inject, Injectable, signal } from '@angular/core'
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
 import { from, type Observable, of, Subject, switchMap, takeUntil } from 'rxjs';
-import { classifyError, uncertain } from '../../../shared/http/request-error';
+import { classifyError, uncertain, type RequestError } from '../../../shared/http/request-error';
 import { isUuid } from '../../../shared/uuid';
-import { AdventureApiService } from '../data-access/adventure-api.service';
+import { AdventureApiService, InvalidRewardData } from '../data-access/adventure-api.service';
 import { encounterInfo } from '../encounter-navigation';
 import type {
   AdventureDto,
@@ -30,7 +30,10 @@ function expected({ lastCombat }: AdventureRunResponseDto): RunDecision {
   return { expectedLastCombatId: lastCombat.id, expectedCombatVersion: lastCombat.version };
 }
 
-function failureMessage(status: number): string {
+const rewardError =
+  'No se pudieron recuperar las recompensas de esta aventura. Vuelve a consultar la partida.';
+
+function failureMessage({ status, code }: RequestError): string {
   switch (status) {
     case 400:
       return 'La solicitud de aventura no es válida.';
@@ -39,6 +42,8 @@ function failureMessage(status: number): string {
     case 404:
       return 'No se ha encontrado la aventura solicitada.';
     case 500:
+      if (code === 'INVALID_REWARD_RECEIPT' || code === 'REWARD_STATE_INCONSISTENT')
+        return rewardError;
       return 'El servidor no pudo recuperar la aventura.';
     case 503:
       return 'El servicio de aventuras no está disponible temporalmente.';
@@ -177,7 +182,7 @@ export class AdventureStore {
       },
       error: (error: unknown) => {
         const failure = classifyError(error);
-        const message = failureMessage(failure.status);
+        const message = error instanceof InvalidRewardData ? rewardError : failureMessage(failure);
         this.content.set(null);
         this.ui.set({
           phase: 'error',
@@ -224,9 +229,7 @@ export class AdventureStore {
   private writeFailed(id: string | null, error: unknown): void {
     const failure = classifyError(error);
     if (failure.status === 409) {
-      const active =
-        failure.code === 'ACTIVE_ADVENTURE_EXISTS' || failure.code === 'ACTIVE_COMBAT_EXISTS';
-      this.read({ id: active ? null : id, reason: 'conflict' });
+      this.read({ id, reason: 'conflict' });
       return;
     }
     if (uncertain(failure)) {
@@ -246,7 +249,7 @@ export class AdventureStore {
     this.content.set(null);
     this.ui.set({
       phase: 'error',
-      error: failureMessage(failure.status),
+      error: failureMessage(failure),
       retry: failure.status === 400 ? { id, reason: 'refresh' } : undefined,
     });
   }

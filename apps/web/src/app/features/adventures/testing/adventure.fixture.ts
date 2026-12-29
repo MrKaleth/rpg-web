@@ -24,6 +24,7 @@ export function adventureFixture(): AdventureDto {
     adventureId: 'goblin-hideout',
     name: 'La guarida de los goblins',
     type: 'ADVENTURE',
+    rewardPreview: { gold: 25, xpPerCharacter: 100 },
     description: 'Supera la patrulla y derrota al jefe de la guarida.',
     totalEncounters: 2,
   });
@@ -34,6 +35,7 @@ export function trainingFixture(): AdventureDto {
     adventureId: 'training-ground',
     name: 'Campo de entrenamiento',
     type: 'TRAINING',
+    rewardPreview: null,
     description: 'Practica las habilidades de tu grupo en un combate contra dos goblins.',
     totalEncounters: 1,
   });
@@ -48,7 +50,7 @@ const operations: Record<RunPhase, RunOperation[]> = {
 };
 
 export function runFixture(phase: RunPhase = 'IN_COMBAT'): AdventureRunResponseDto {
-  const { adventureId, name, type, totalEncounters } = adventureFixture();
+  const { adventureId, name, type, totalEncounters, rewardPreview } = adventureFixture();
   const between = phase === 'BETWEEN_ENCOUNTERS';
   const ended = phase === 'COMPLETED' || phase === 'FAILED';
   const defeated = phase === 'FAILED';
@@ -66,7 +68,32 @@ export function runFixture(phase: RunPhase = 'IN_COMBAT'): AdventureRunResponseD
     name,
     type,
     totalEncounters,
-    contentVersion: '1.0.0',
+    contentVersion: '1.1.0',
+    rewardPreview,
+    grantedRewards:
+      phase === 'COMPLETED'
+        ? {
+            gold: 25,
+            grantedAt: '2026-12-29T14:01:00.000Z',
+            experienceGrants: [
+              {
+                characterId: 'fdfe9881-f55f-4cc2-af6b-1ef57948ae74',
+                characterName: 'Dario',
+                xp: 100,
+              },
+              {
+                characterId: 'c0a2cca0-08f5-4b82-99a8-7784de12faf0',
+                characterName: 'Lyra',
+                xp: 100,
+              },
+              {
+                characterId: '7128d617-64cc-466e-94d9-0261d02cc14a',
+                characterName: 'Aldren',
+                xp: 100,
+              },
+            ],
+          }
+        : null,
     status: between || phase === 'IN_COMBAT' ? 'ACTIVE' : phase,
     runPhase: phase,
     completedEncounters: phase === 'COMPLETED' ? 2 : between || defeated ? 1 : 0,

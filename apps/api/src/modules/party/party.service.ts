@@ -16,10 +16,10 @@ export class PartyService {
   async getParty(): Promise<PartyResponseDto> {
     try {
       const userId = await this.currentUser.getCurrentUserId();
-      const party = await this.prisma.client.party.findUnique({
-        where: { userId },
-        select: partySelect,
-      });
+      const party = await this.prisma.client.$transaction(
+        (tx) => tx.party.findUnique({ where: { userId }, select: partySelect }),
+        { isolationLevel: 'RepeatableRead' },
+      );
       if (!party) throw new NotFoundException({ code: 'PARTY_NOT_FOUND' });
       return PartyMapper.toResponse(party);
     } catch (error) {
