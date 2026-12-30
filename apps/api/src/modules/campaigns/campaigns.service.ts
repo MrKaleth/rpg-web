@@ -6,6 +6,8 @@ import {
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
+import { createNarrativeState } from '@rpg/engine';
+import { checkPosition } from './campaign-narrative.js';
 import { ContentService } from '../content/content.service.js';
 import { CurrentUserService, withUser } from '../users/current-user.service.js';
 import { CampaignRepository, type CampaignRecord } from './campaign.repository.js';
@@ -72,25 +74,32 @@ export class CampaignsService {
       if (previous) return replay(previous, digest);
 
       const { campaignId, contentVersion, protagonist } = payload;
-      const def = this.content.campaign(campaignId);
-      if (def.contentVersion !== contentVersion)
-        throw new ConflictException({ code: 'CAMPAIGN_CONTENT_CHANGED' });
-      if (!def.classes.includes(protagonist.classId))
-        throw new UnprocessableEntityException({ code: 'CLASS_NOT_AVAILABLE' });
-      const hero = createProtagonist(protagonist);
       try {
-        const campaignRunId = await this.repository.insert(
-          {
-            userId,
-            campaignId,
-            contentVersion,
-            rulesetVersion: def.rulesetVersion,
-            progressionMode: def.progressionMode,
-            creationKey: key,
-            creationFingerprint: digest,
-          },
-          hero,
-        );
+        const campaignRunId = await this.repository.insert(() => {
+          const def = this.content.campaign(campaignId);
+          if (def.contentVersion !== contentVersion)
+            throw new ConflictException({ code: 'CAMPAIGN_CONTENT_CHANGED' });
+          if (!def.classes.includes(protagonist.classId))
+            throw new UnprocessableEntityException({ code: 'CLASS_NOT_AVAILABLE' });
+          const hero = createProtagonist(protagonist);
+          const { narrative } = this.content.savedCampaign(campaignId, contentVersion);
+          if (!narrative) inconsistentCampaign();
+          const position = createNarrativeState(narrative);
+          checkPosition(narrative, position, protagonist.classId);
+          return {
+            run: {
+              ...position,
+              userId,
+              campaignId,
+              contentVersion,
+              rulesetVersion: def.rulesetVersion,
+              progressionMode: def.progressionMode,
+              creationKey: key,
+              creationFingerprint: digest,
+            },
+            hero,
+          };
+        });
         return { campaignRunId, created: true };
       } catch (error) {
         // Solo después del rollback se puede consultar al ganador en una transacción nueva.

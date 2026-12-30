@@ -10,7 +10,7 @@ it('separates the immutable campaign catalog from classic adventures', () => {
       campaignId: 'last-bell',
       title: 'La última campanada',
       description: expect.stringMatching(/\S/),
-      contentVersion: '1.0.0',
+      contentVersion: '1.1.0',
       rulesetVersion: 'xp-v1',
       progressionMode: 'XP',
       initialLevel: 1,
@@ -19,9 +19,11 @@ it('separates the immutable campaign catalog from classic adventures', () => {
       classes: ['fighter', 'cleric', 'wizard'],
     },
   ]);
-  expect(content.campaign('last-bell')).toBe(lastBell);
+  expect(content.campaign('last-bell')).toBe(definitions[0]);
   expect(content.savedCampaign('last-bell', '1.0.0')).toBe(lastBell);
   expect(Object.isFrozen(definitions)).toBe(true);
+  expect(Object.isFrozen(definitions[0])).toBe(true);
+  expect(Object.isFrozen(definitions[0].classes)).toBe(true);
   expect(Object.isFrozen(lastBell)).toBe(true);
   expect(Object.isFrozen(lastBell.classes)).toBe(true);
   expect(content.catalog().map((entry) => entry.adventureId)).toEqual([

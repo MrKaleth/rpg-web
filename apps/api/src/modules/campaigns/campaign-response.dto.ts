@@ -1,3 +1,4 @@
+import type { NarrativeProjection } from '@rpg/engine';
 import type { CampaignRunStatus } from '../../generated/prisma/client.js';
 import type { CampaignDefinition } from '../content/campaigns.js';
 import type { CharacterResponseDto } from '../party/dto/character-response.dto.js';
@@ -30,10 +31,20 @@ export interface CampaignSummaryDto extends CampaignHeader {
 export interface CampaignDetailDto extends CampaignHeader {
   rulesetVersion: string;
   progressionMode: 'XP';
+  narrative: (NarrativeProjection & { recap: { versionAfter: number; text: string }[] }) | null;
   currentProtagonistId: string | null;
   party: {
     id: string;
     name: string;
     characters: (CharacterResponseDto & { protagonistOrdinal: number | null })[];
   };
+}
+
+export interface DecisionDto {
+  decisionId: string;
+  campaignRunId: string;
+  choiceId: string;
+  versionBefore: number;
+  versionAfter: number;
+  committedAt: string;
 }

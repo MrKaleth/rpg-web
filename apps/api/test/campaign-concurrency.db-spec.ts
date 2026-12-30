@@ -137,7 +137,7 @@ async function contender({ user = ownerId, hold, fault, occupiedId }: Options = 
       .set('Idempotency-Key', key)
       .send({
         campaignId: 'last-bell',
-        contentVersion: '1.0.0',
+        contentVersion: '1.1.0',
         protagonist: { name, classId: 'fighter' },
       })
       .timeout(8000);
@@ -162,6 +162,10 @@ async function snapshot() {
           updatedAt: true,
           version: true,
           status: true,
+          contentVersion: true,
+          currentNodeId: true,
+          narrativeState: true,
+          decisions: { select: { id: true } },
         },
       }),
       db.party.findMany({
@@ -192,6 +196,13 @@ async function verify(expected: { id: string; userId: string }[]) {
       userId,
       status: 'ACTIVE',
       version: 0,
+      contentVersion: '1.1.0',
+      currentNodeId: 'flood',
+      narrativeState: {
+        schemaVersion: 1,
+        variables: { 'sluice-choice': 'UNDECIDED', 'heard-report': false },
+      },
+      decisions: [],
       createdAt: expect.any(Date),
     });
     expect(run?.updatedAt).toEqual(run?.createdAt);
@@ -299,7 +310,10 @@ it.each(races)(
     const winners: { id: string; userId: string }[] = [];
     if (rollback) {
       expect(result.status).toBe(500);
-      expect(result.body).toEqual({ code: 'INTERNAL_SERVER_ERROR' });
+      expect(result.body).toEqual({
+        code: 'CAMPAIGN_STATE_INCONSISTENT',
+        message: expect.stringMatching(/\S/),
+      });
     } else winners.push({ id: created(result), userId: ownerId });
     if (independent || rollback) {
       expect(second.collisions).toEqual([]);
@@ -317,10 +331,16 @@ it.each(races)(
         expect(competitor.headers['location']).toBe(result.headers['location']);
       } else if (scenario === 'different name') {
         expect(competitor.status).toBe(409);
-        expect(competitor.body).toEqual({ code: 'IDEMPOTENCY_KEY_REUSED' });
+        expect(competitor.body).toEqual({
+          code: 'IDEMPOTENCY_KEY_REUSED',
+          message: expect.stringMatching(/\S/),
+        });
       } else {
         expect(competitor.status).toBe(500);
-        expect(competitor.body).toEqual({ code: 'CAMPAIGN_STATE_INCONSISTENT' });
+        expect(competitor.body).toEqual({
+          code: 'CAMPAIGN_STATE_INCONSISTENT',
+          message: expect.stringMatching(/\S/),
+        });
       }
     }
     expect(new Set(winners.map((w) => w.id)).size).toBe(winners.length);
@@ -375,7 +395,8 @@ it.each([...steps, 'unrelated unique index'] as const)(
     const failed = await writer.post(key);
     expect(failed.status).toBe(500);
     expect(failed.body).toEqual({
-      code: fault === 'verification' ? 'CAMPAIGN_STATE_INCONSISTENT' : 'INTERNAL_SERVER_ERROR',
+      code: 'CAMPAIGN_STATE_INCONSISTENT',
+      message: expect.stringMatching(/\S/),
     });
     expect(writer.rereads()).toBe(0);
     if (fault === 'unrelated unique index') {

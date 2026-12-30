@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { Inject, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service.js';
 import type { Prisma } from '../../generated/prisma/client.js';
+import type { NarrativePosition } from '@rpg/engine';
 import { partySelect } from '../party/party.query.js';
 import { inconsistentCampaign } from './campaign-errors.js';
 import type { createProtagonist } from './protagonist.factory.js';
@@ -19,24 +20,38 @@ const selection = {
   createdAt: true,
   updatedAt: true,
   endedAt: true,
+  currentNodeId: true,
+  narrativeState: true,
   party: { select: { ...partySelect, userId: true, campaignRunId: true } },
 } satisfies Prisma.CampaignRunSelect;
 
 export type CampaignRecord = Prisma.CampaignRunGetPayload<{ select: typeof selection }>;
-type NewRun = Pick<
-  Prisma.CampaignRunUncheckedCreateInput,
-  | 'userId'
-  | 'campaignId'
-  | 'contentVersion'
-  | 'rulesetVersion'
-  | 'progressionMode'
-  | 'creationKey'
-  | 'creationFingerprint'
->;
+type NewRun = NarrativePosition &
+  Pick<
+    Prisma.CampaignRunUncheckedCreateInput,
+    | 'userId'
+    | 'campaignId'
+    | 'contentVersion'
+    | 'rulesetVersion'
+    | 'progressionMode'
+    | 'creationKey'
+    | 'creationFingerprint'
+  >;
 
 function owner(userId: string) {
   if (!userId) inconsistentCampaign();
   return { userId };
+}
+
+export function loadRun(tx: Prisma.TransactionClient, userId: string, id: string) {
+  return tx.campaignRun.findUnique({ where: { id, ...owner(userId) }, select: selection });
+}
+
+export function history(tx: Prisma.TransactionClient, userId: string, campaignRunId: string) {
+  return tx.campaignDecision.findMany({
+    where: { campaignRunId, ...owner(userId) },
+    orderBy: { versionAfter: 'asc' },
+  });
 }
 
 @Injectable()
@@ -59,7 +74,10 @@ export class CampaignRepository {
   find(userId: string, id: string) {
     if (!id) inconsistentCampaign();
     return this.prisma.client.$transaction(
-      (tx) => tx.campaignRun.findUnique({ where: { id, ...owner(userId) }, select: selection }),
+      async (tx) => {
+        const run = await loadRun(tx, userId, id);
+        return run ? { ...run, decisions: await history(tx, userId, id) } : null;
+      },
       { isolationLevel: 'RepeatableRead' },
     );
   }
@@ -71,9 +89,10 @@ export class CampaignRepository {
     });
   }
 
-  insert(run: NewRun, hero: ReturnType<typeof createProtagonist>) {
+  insert(prepare: () => { run: NewRun; hero: ReturnType<typeof createProtagonist> }) {
     return this.prisma.client.$transaction(
       async (tx) => {
+        const { run, hero } = prepare();
         const now = new Date();
         const initial = {
           ...run,
@@ -101,6 +120,7 @@ export class CampaignRepository {
         const { party, ...header } = saved;
         const { characters, ...persistedGroup } = party;
         if (
+          (await history(tx, run.userId, id)).length !== 0 ||
           !isDeepStrictEqual(header, { id, ...initial }) ||
           !isDeepStrictEqual(persistedGroup, { id: partyId, ...group }) ||
           !isDeepStrictEqual(characters, [{ id: heroId, ...hero }]) ||

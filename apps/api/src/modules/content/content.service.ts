@@ -41,7 +41,7 @@ const campaignSources: readonly CampaignSource[] = [
   },
 ];
 // La publicación de 1.1.0 necesita la persistencia de C2.2.
-const currentCampaigns = ['last-bell@1.0.0'];
+const currentCampaigns = ['last-bell@1.1.0'];
 
 const encounterSchema = z.strictObject({
   id: identifier,

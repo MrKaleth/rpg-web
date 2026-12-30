@@ -47,7 +47,10 @@ async function serviceFixture() {
   const content = new ContentService();
   const repository = {
     creation: vi.fn<CampaignRepository['creation']>().mockResolvedValue(null),
-    insert: vi.fn<CampaignRepository['insert']>().mockResolvedValue(randomUUID()),
+    insert: vi.fn<CampaignRepository['insert']>().mockImplementation(async (prepare) => {
+      prepare();
+      return randomUUID();
+    }),
   };
   const module = await Test.createTestingModule({
     providers: [
@@ -62,7 +65,7 @@ async function serviceFixture() {
 
 const body = {
   campaignId: 'last-bell',
-  contentVersion: '1.0.0',
+  contentVersion: '1.1.0',
   protagonist: { name: '  Mari\u0301a   Sol ', classId: 'cleric' },
 };
 const headers = ['Idempotency-Key', randomUUID()];
@@ -80,13 +83,45 @@ it('uses the same NFC name for storage and the ordered versioned fingerprint', a
   const { service, repository, userId } = await serviceFixture();
   await service.create(body, headers);
   const expected = createHash('sha256')
-    .update(JSON.stringify(['create-campaign-v1', 'last-bell', '1.0.0', 'María Sol', 'cleric']))
+    .update(JSON.stringify(['create-campaign-v1', 'last-bell', '1.1.0', 'María Sol', 'cleric']))
     .digest('hex');
-  expect(repository.insert).toHaveBeenCalledWith(
-    expect.objectContaining({ userId, creationKey: headers[1], creationFingerprint: expected }),
-    expect.objectContaining({ name: 'María Sol', classId: 'cleric' }),
-  );
+  expect(repository.insert).toHaveBeenCalledOnce();
+  const { run, hero } = repository.insert.mock.calls[0][0]();
+  expect(run).toMatchObject({
+    userId,
+    creationKey: headers[1],
+    creationFingerprint: expected,
+    currentNodeId: 'flood',
+    narrativeState: {
+      schemaVersion: 1,
+      variables: { 'sluice-choice': 'UNDECIDED', 'heard-report': false },
+    },
+  });
+  expect(hero).toMatchObject({ name: 'María Sol', classId: 'cleric' });
 });
+
+it.each([
+  ['  Mari\u0301a   Sol ', 'María Sol', 'cleric'],
+  [' E\u0301loïse\u00a0 du\u2002Pont ', 'Éloïse du Pont', 'fighter'],
+])(
+  'replays the original C1 fingerprint for %s without consulting the current catalog',
+  async (name, normalized, classId) => {
+    const { service, repository, content } = await serviceFixture();
+    const current = vi.spyOn(content, 'campaign');
+    const id = randomUUID();
+    const creationFingerprint = createHash('sha256')
+      .update(JSON.stringify(['create-campaign-v1', 'last-bell', '1.0.0', normalized, classId]))
+      .digest('hex');
+    repository.creation.mockResolvedValueOnce({ id, creationFingerprint });
+    const request = { ...body, contentVersion: '1.0.0', protagonist: { name, classId } };
+    await expect(service.create(request, headers)).resolves.toStrictEqual({
+      campaignRunId: id,
+      created: false,
+    });
+    expect(current).not.toHaveBeenCalled();
+    expect(repository.insert).not.toHaveBeenCalled();
+  },
+);
 
 it.each([
   [

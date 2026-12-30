@@ -2,9 +2,9 @@
 
 RPG web de gestión de grupo y combate PvE por turnos inspirado en el SRD 5.2.1 de D&D 2024. El proyecto sirve para aprender arquitectura full-stack con Angular y NestJS y construir un juego de portfolio ampliable.
 
-**C1 · Partidas de campaña.** En [Campañas](http://localhost:4200/campaigns) puedes crear varias partidas de **La última campanada**. Elige nombre y clase para guardar el primer protagonista y consultar su ficha. Cada partida tiene su propio grupo y una URL para volver a abrirla. La primera escena llegará en C2. Consulta la [guía de campañas](docs/campaign-runs.md).
+**C1 · Partidas de campaña.** En [Campañas](http://localhost:4200/campaigns) puedes crear varias partidas de **La última campanada**. Elige nombre y clase para guardar el primer protagonista y consultar su ficha. Cada partida tiene su propio grupo y una URL para volver a abrirla. La interfaz narrativa queda para C2.3. Consulta la [guía de campañas](docs/campaign-runs.md).
 
-**C2.1 · Motor narrativo.** El [grafo de La crecida](docs/narrative-graph.md) de `last-bell@1.1.0` se valida al cargar el catálogo. Las pruebas de la API recorren las doce historias con el motor compilado. El listado y la creación siguen ofreciendo la edición `1.0.0`. La publicación de la nueva edición y la persistencia de decisiones quedan para C2.2.
+**C2.2 · Narrativa en la API.** La creación ofrece `last-bell@1.1.0`. La API guarda cada decisión del [grafo de La crecida](docs/narrative-graph.md) y devuelve su recibo. Las partidas `1.0.0` conservan su edición y muestran `narrative: null`. Consulta las [instrucciones de ensayo y verificación](docs/narrative-persistence.md).
 
 **Modo clásico · Hitos 5 a 7C.** Abre [Mi grupo](http://localhost:4200/party) y entra en [Aventuras](http://localhost:4200/adventures). Elige un entrenamiento o **La guarida de los goblins**. NestJS coordina el [motor](docs/combat-engine.md) y guarda cada decisión en PostgreSQL. La [guía de aventuras](docs/adventure-flow.md) explica el recorrido, los estados y las pruebas.
 
@@ -12,7 +12,7 @@ La pantalla [Mi grupo](http://localhost:4200/party) muestra el oro, los personaj
 
 ## Inicio rápido
 
-> **Si tienes una base `rpg_web` de 7C, déjala con sus tres migraciones.** La cuarta queda pendiente hasta seguir el [procedimiento manual posterior a la fusión de C1](docs/campaign-runs.md#migración-manual-de-rpg_web-después-de-fusionar-c1-en-main). Usa una base temporal independiente para probar esta versión, incluida la API.
+> **Conserva `rpg_web` en su versión actual.** La quinta migración se ensaya exclusivamente en bases desechables. Usa una base temporal independiente para probar esta rama, incluida la API. El procedimiento histórico de C1 solo cubre las cuatro primeras migraciones.
 
 Ejecuta los comandos desde la raíz del repositorio. Necesitas Node.js 24 LTS (desde 24.15.0), npm 11 y PostgreSQL 17 nativo o mediante Docker Compose. Las CLI de Angular, NestJS y Prisma se instalan con el proyecto.
 
@@ -26,7 +26,7 @@ npm ci
 
 Crea la configuración local una sola vez. En PowerShell ejecuta `if (!(Test-Path .env)) { Copy-Item .env.example .env }`. En Linux o macOS usa `test -f .env || cp .env.example .env`. Rellena `POSTGRES_PASSWORD` en la copia y conserva tus valores si ya tenías un `.env`.
 
-Selecciona una base nueva para C1 en cada terminal que vaya a conectar con PostgreSQL. El ejemplo usa `$env:POSTGRES_DB = 'rpg_c1_local'` en PowerShell o `export POSTGRES_DB=rpg_c1_local` en Linux y macOS. Elige un nombre libre y mantenlo también en los comandos de preparación. Prepara [PostgreSQL nativo o Compose](#preparar-postgresql) y confirma servidor, puerto, usuario y base efectivos. Solo para inicializar esa base nueva ejecuta lo siguiente.
+Selecciona una base nueva para C2.2 en cada terminal que vaya a conectar con PostgreSQL. El ejemplo usa `$env:POSTGRES_DB = 'rpg_c22_local'` en PowerShell o `export POSTGRES_DB=rpg_c22_local` en Linux y macOS. Elige un nombre libre y mantenlo también en los comandos de preparación. Prepara [PostgreSQL nativo o Compose](#preparar-postgresql) y confirma servidor, puerto, usuario y base efectivos. Solo para inicializar esa base nueva ejecuta lo siguiente.
 
 ```sh
 npm run db:generate
@@ -47,13 +47,13 @@ Pulsa **Ver mi grupo** o abre [`/party`](http://localhost:4200/party) directamen
 
 ```powershell
 createuser -h 127.0.0.1 -p 5432 -U postgres --createdb --pwprompt rpg_local
-createdb -h 127.0.0.1 -p 5432 -U postgres --owner=rpg_local rpg_c1_local
+createdb -h 127.0.0.1 -p 5432 -U postgres --owner=rpg_local rpg_c22_local
 ```
 
 Verifica la identidad antes de migrar. Ajusta los parámetros si cambiaste los valores de ejemplo.
 
 ```powershell
-psql -X -h 127.0.0.1 -p 5432 -U rpg_local -d rpg_c1_local -W -c "SELECT inet_server_addr(), inet_server_port(), current_database(), current_user, version()"
+psql -X -h 127.0.0.1 -p 5432 -U rpg_local -d rpg_c22_local -W -c "SELECT inet_server_addr(), inet_server_port(), current_database(), current_user, version()"
 ```
 
 **Alternativa con Docker Compose.** Con Docker y Compose con soporte para `up --wait`, sigue las [comprobaciones del contenedor](docs/postgresql.md). Si el servidor nativo ya usa el puerto 5432, elige otro `POSTGRES_PORT` en la terminal antes de arrancar Compose.
@@ -118,7 +118,7 @@ El archivo [`.env.example`](.env.example) contiene valores de ejemplo exclusivos
 | `POSTGRES_PORT`     | `5432`        | Puerto del equipo que Docker redirige al 5432 del contenedor.                                      |
 | `POSTGRES_USER`     | `rpg_local`   | Usuario inicial de PostgreSQL.                                                                     |
 | `POSTGRES_PASSWORD` | Vacío         | Contraseña local del rol. Rellena este campo en `.env`.                                            |
-| `POSTGRES_DB`       | `rpg_web`     | Valor de ejemplo. En C1 selecciona una base independiente en el proceso.                           |
+| `POSTGRES_DB`       | `rpg_web`     | Valor de ejemplo. En C2.2 selecciona una base independiente en el proceso.                         |
 
 NestJS, la CLI de Prisma y los scripts comparten [la configuración de conexión](apps/api/src/database/database-config.ts). Node carga el archivo raíz desde la ubicación del módulo. La URL se construye en memoria con las cinco variables `POSTGRES_*` y codifica los caracteres especiales. Si la contraseña contiene `#` o espacios, delimítala con comillas simples en `.env`. Evita definir una segunda `DATABASE_URL`.
 
@@ -160,7 +160,7 @@ La URL con `?id` recupera también un resultado terminado. Al recargar se conser
 
 El [generador de Prisma 7](https://www.prisma.io/docs/orm/v7/prisma-schema/overview/generators) escribe TypeScript en `apps/api/src/generated/prisma/` con imports ESM terminados en `.js`. Los scripts de compilación y prueba de la API, el seed y `db:check` lo generan antes de usarlo. La instalación, la compilación, el arranque y las pruebas ordinarias dejan las migraciones y el seed para su ejecución explícita. Puedes compilar y ejecutar `npm test` sin `.env` ni servidor de base de datos.
 
-El seed requiere `NODE_ENV=development` y un servidor local. En una base nueva, `db:check` debe mostrar un usuario `dev_player`, un grupo clásico `Dev Party`, tres personajes (Dario, Lyra y Aldren), cero aventuras, combates, recibos y partidas de campaña. Al repetir el seed se conserva el progreso y quedan intactos los grupos narrativos. Los valores iniciales sirven únicamente para desarrollo.
+El seed requiere `NODE_ENV=development` y un servidor local. En una base nueva, `db:check` debe mostrar un usuario `dev_player`, un grupo clásico `Dev Party`, tres personajes (Dario, Lyra y Aldren), cero aventuras, combates, recibos de recompensa y partidas de campaña. Estos siete recuentos del seed excluyen `campaign_decisions`. Para comprobar las ocho tablas usa [el verificador en modo `full`](docs/narrative-persistence.md). Al repetir el seed se conserva el progreso y quedan intactos los grupos narrativos. Los valores iniciales sirven únicamente para desarrollo.
 
 Para cambiar [el esquema](apps/api/prisma/schema.prisma), parte de una base temporal local al día. Revisa el borrador SQL antes de aplicarlo y conserva los índices parciales y los `CHECK` documentados en [la guía de persistencia](docs/database.md#revisión-de-futuras-migraciones).
 
@@ -173,6 +173,7 @@ npm run db:migrate:dev
 npm run db:generate
 npm run db:migrate:status
 npm run db:migrate:diff
+# Selecciona una base desechable de integración con las cinco migraciones antes de seguir.
 npm run test:db
 ```
 
@@ -260,7 +261,7 @@ Ambas respuestas deben coincidir. Para probar **Reintentar**, arranca únicament
 | `npm run db:logs`               | Sigue los registros de PostgreSQL hasta pulsar `Ctrl+C`.                                    |
 | `npm run db:down`               | Detiene el servicio y conserva el volumen nombrado.                                         |
 
-`npm test` ejecuta las pruebas del motor, la API y Angular sin conexión a PostgreSQL. `npm run test:db` comprueba las restricciones y la consulta del grupo en transacciones que se revierten. Ejecuta esta suite en una base temporal migrada. Para comprobar las campañas, los combates y las recompensas entre conexiones independientes utiliza usuarios temporales y limpia únicamente sus datos al terminar.
+`npm test` ejecuta las pruebas del motor, la API y Angular sin conexión a PostgreSQL. Reserva una **base desechable y exclusiva** con las cinco migraciones para `npm run test:db`. Define `POSTGRES_DB` en la terminal, por ejemplo `rpg_c22_test_local`, y comprueba los [requisitos del destino de integración](docs/narrative-persistence.md). Las pruebas de concurrencia confirman decisiones inmutables entre conexiones independientes. Sus datos se retiran con esa base al terminar el ensayo.
 
 ## Problemas habituales
 

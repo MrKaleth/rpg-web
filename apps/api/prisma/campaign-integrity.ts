@@ -1,66 +1,43 @@
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { isDeepStrictEqual } from 'node:util';
+import { readdirSync, readFileSync } from 'node:fs';
 import { Client } from 'pg';
 import {
   assertLocalDevelopment,
   getDatabaseUrl,
   loadRootEnv,
 } from '../src/database/database-config.js';
+import {
+  buildManifest,
+  c1Tables,
+  c2Tables,
+  CheckError,
+  primaryKey,
+  type Migration,
+  type Mode,
+  type Row,
+  type Snapshot,
+} from './integrity-manifest.js';
 import { parseIntegrityReference } from './integrity-reference.js';
 
-const classic = [
-  'users',
-  'parties',
-  'characters',
-  'adventure_runs',
-  'combats',
-  'adventure_rewards',
-] as const;
-const current = [...classic, 'campaign_runs'] as const;
-type Table = (typeof current)[number];
-type Row = Record<string, unknown>;
-type Dataset = Partial<Record<Table, Row[]>>;
-
-class CheckError extends Error {}
-
-function hash(value: unknown): string {
-  return createHash('sha256').update(JSON.stringify(value)).digest('hex');
-}
-
-// El orden global es el del protocolo de 7C. Solo se ordenan las claves dentro de cada fila.
-function canonical(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(canonical);
-  if (typeof value !== 'object' || value === null) return value;
-  const record = value as Row;
-  return Object.fromEntries(
-    Object.keys(record)
-      .sort()
-      .map((key) => [key, canonical(record[key])]),
-  );
-}
-
-function primaryKey(table: Table) {
-  return table === 'adventure_rewards' ? 'adventure_run_id' : 'id';
-}
-
-function fingerprint(data: Dataset, columns: Map<string, string[]>) {
-  const tables = Object.entries(data).map(([table, rows]) => {
-    const key = primaryKey(table as Table);
-    return [
-      table,
-      {
-        columns: columns.get(table),
-        count: rows.length,
-        rows: rows.map((row) => ({ id: row[key], sha256: hash(row) })),
-        sha256: hash(rows),
-      },
-    ];
+function verifyMigrations(mode: Mode, migrations: Migration[]) {
+  const count = mode === 'pre' ? 4 : 5;
+  const root = new URL('./migrations/', import.meta.url);
+  const local = readdirSync(root, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort();
+  if (migrations.length !== count || (count === 5 && !local[4]?.endsWith('_add_narrative_graph')))
+    throw new CheckError('El historial de migraciones no corresponde a la fase solicitada.');
+  migrations.forEach(({ name, checksum, applied }, i) => {
+    if (!applied || name !== local[i])
+      throw new CheckError('Migración ausente, incompleta o inesperada.');
+    const sql = readFileSync(new URL(name + '/migration.sql', root));
+    if (createHash('sha256').update(sql).digest('hex') !== checksum)
+      throw new CheckError('Checksum diferente en ' + name);
   });
-  return { tables: Object.fromEntries(tables), sha256: hash(data) };
 }
 
-async function inspect(client: Client, mode: string, database: string) {
+async function inspect(client: Client, mode: Mode, database: string, reference?: unknown) {
   await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
   await client.query("SET LOCAL TIME ZONE 'UTC'");
   const {
@@ -68,6 +45,8 @@ async function inspect(client: Client, mode: string, database: string) {
   } = await client.query<{
     database: string;
     username: string;
+    oid: number;
+    owner: string;
     server: string;
     port: number;
     schema: string;
@@ -75,9 +54,13 @@ async function inspect(client: Client, mode: string, database: string) {
     capturedAt: Date;
   }>(`SELECT current_database() AS database, current_user AS username, current_schema() AS schema,
             host(inet_server_addr()) AS server, inet_server_port() AS port,
-            current_setting('server_version') AS postgres, transaction_timestamp() AS "capturedAt"`);
+            current_setting('server_version') AS postgres, transaction_timestamp() AS "capturedAt",
+            oid, pg_get_userbyid(datdba) AS owner
+       FROM pg_catalog.pg_database WHERE datname = current_database()`);
   if (
     identity.database !== database ||
+    !identity.oid ||
+    !identity.owner ||
     identity.username !== process.env['POSTGRES_USER'] ||
     !['127.0.0.1', '::1'].includes(identity.server) ||
     identity.port !== Number(process.env['POSTGRES_PORT']) ||
@@ -85,71 +68,77 @@ async function inspect(client: Client, mode: string, database: string) {
   )
     throw new CheckError('La identidad PostgreSQL no coincide con el destino local.');
 
-  const { rows: migrations } = await client.query<{
-    name: string;
-    checksum: string;
-    applied: boolean;
-  }>(
+  const { rows: migrations } = await client.query<Migration>(
     `SELECT migration_name AS name, checksum, finished_at IS NOT NULL AS applied
        FROM public._prisma_migrations WHERE rolled_back_at IS NULL ORDER BY migration_name`,
   );
-  const before = mode === 'pre';
-  if (migrations.length !== (before ? 3 : 4) || migrations.some((migration) => !migration.applied))
-    throw new CheckError('El historial de migraciones no corresponde a la fase solicitada.');
+  verifyMigrations(mode, migrations);
 
   const { rows: fields } = await client.query<{ name: string; columns: string[] }>(
     `SELECT table_name AS name, array_agg(column_name::text ORDER BY ordinal_position) AS columns
-       FROM information_schema.columns WHERE table_schema = 'public' AND table_name = ANY($1)
+       FROM information_schema.columns WHERE table_schema = 'public' AND table_name <> '_prisma_migrations'
        GROUP BY table_name`,
-    [current],
   );
   const columns = new Map(fields.map(({ name, columns }) => [name, columns]));
-  if (
-    columns.has('campaign_runs') === before ||
-    columns.get('parties')?.includes('campaign_run_id') === before ||
-    columns.get('characters')?.includes('protagonist_ordinal') === before
-  )
-    throw new CheckError('Las columnas de C1 no corresponden a la fase solicitada.');
+  if (mode === 'pre') {
+    const objects = await client.query(
+      `SELECT 1 FROM pg_catalog.pg_proc
+         WHERE pronamespace = 'public'::regnamespace AND proname = 'reject_campaign_decisions_mutation'
+       UNION ALL SELECT 1 FROM pg_catalog.pg_class
+         WHERE relnamespace = 'public'::regnamespace AND starts_with(relname, 'campaign_decisions')
+       UNION ALL SELECT 1 FROM pg_catalog.pg_constraint
+         WHERE connamespace = 'public'::regnamespace AND
+           (conname = 'campaign_runs_narrative_pair_check' OR starts_with(conname, 'campaign_decisions'))
+       UNION ALL SELECT 1 FROM pg_catalog.pg_trigger t
+         JOIN pg_catalog.pg_class c ON c.oid = t.tgrelid
+         WHERE c.relnamespace = 'public'::regnamespace AND t.tgname = 'campaign_decisions_append_only'`,
+    );
+    if (objects.rows.length) throw new CheckError('Ya existen objetos narrativos de C2.');
+  }
 
-  const data: Dataset = {};
+  const data: Snapshot['data'] = {};
   // Los identificadores proceden exclusivamente de la lista cerrada de tablas y PK.
-  for (const table of before ? classic : current) {
+  for (const table of mode === 'pre' ? c1Tables : c2Tables) {
     const { rows } = await client.query<{ data: Row }>(
       `SELECT to_jsonb(t) AS data FROM public.${table} AS t ORDER BY t.${primaryKey(table)}`,
     );
-    data[table] = rows.map((row) => canonical(row.data) as Row);
+    data[table] = rows.map((row) => row.data);
   }
-  await client.query('COMMIT');
 
-  const report = { identity, migrations };
-  if (before) return { ...report, historical: fingerprint(data, columns) };
-  const complete = fingerprint(data, columns);
-  if (mode === 'full') return { ...report, complete };
-
-  // Solo inmediatamente después de migrar, con todos los escritores parados.
-  if (data.campaign_runs?.length)
-    throw new CheckError('La tabla campaign_runs ya contiene partidas.');
-  delete data.campaign_runs;
-  for (const [table, field] of [
-    ['parties', 'campaign_run_id'],
-    ['characters', 'protagonist_ordinal'],
-  ] as const) {
-    for (const row of data[table] ?? []) {
-      if (row[field] !== null) throw new CheckError(`Valor inesperado en ${table}.${field}.`);
-      delete row[field];
-    }
-    columns.set(
-      table,
-      (columns.get(table) ?? []).filter((name) => name !== field),
+  // Solo la consulta SQL permite distinguir la ausencia de estado de un valor JSON null.
+  let emptyNarrative: boolean | undefined;
+  if (mode === 'post') {
+    const populated = await client.query(
+      `SELECT 1 FROM public.campaign_runs
+        WHERE current_node_id IS NOT NULL OR narrative_state IS NOT NULL LIMIT 1`,
     );
+    emptyNarrative = populated.rows.length === 0;
   }
-  return { ...report, historical: fingerprint(data, columns), complete };
+  const { rows: activity } = await client.query<Row>(
+    `SELECT p.user_id AS "userId", p.id AS "partyId", r.id AS "adventureRunId",
+            r.adventure_id AS "adventureId", r.content_version AS "contentVersion",
+            r.status AS "runStatus", c.id AS "lastCombatId", c.status AS "combatStatus",
+            c.encounter_id AS "encounterId", c.encounter_index AS "encounterIndex",
+            c.version, c.snapshot->>'phase' AS phase
+       FROM public.parties p
+       LEFT JOIN public.adventure_runs r ON r.party_id = p.id AND r.status = 'ACTIVE'
+       LEFT JOIN LATERAL (
+         SELECT * FROM public.combats WHERE adventure_run_id = r.id
+         ORDER BY encounter_index DESC LIMIT 1
+       ) c ON true
+       WHERE p.campaign_run_id IS NULL ORDER BY p.id`,
+  );
+  await client.query('COMMIT');
+  return {
+    identity,
+    ...buildManifest(mode, { migrations, columns, data, activity, emptyNarrative }, reference),
+  };
 }
 
 async function run() {
   const [mode, database, reference, ...extra] = process.argv.slice(2);
   if (
-    !['pre', 'post', 'full'].includes(mode) ||
+    (mode !== 'pre' && mode !== 'post' && mode !== 'full') ||
     !database ||
     extra.length ||
     (mode === 'post' && !reference) ||
@@ -162,25 +151,15 @@ async function run() {
     );
   loadRootEnv();
   assertLocalDevelopment();
-  const client = new Client({ connectionString: getDatabaseUrl(), connectionTimeoutMillis: 5000 });
+  const saved = reference ? parseIntegrityReference(readFileSync(reference, 'utf8')) : undefined;
+  const client = new Client({
+    connectionString: getDatabaseUrl(),
+    connectionTimeoutMillis: 5000,
+    options: '-c default_transaction_read_only=on',
+  });
   try {
     await client.connect();
-    const report = await inspect(client, mode, database);
-    if (reference) {
-      const saved = parseIntegrityReference(readFileSync(reference, 'utf8'));
-      if (
-        !saved ||
-        typeof saved !== 'object' ||
-        !('historical' in saved) ||
-        !('historical' in report) ||
-        !isDeepStrictEqual(saved.historical, report.historical) ||
-        !('migrations' in saved) ||
-        !isDeepStrictEqual(saved.migrations, report.migrations.slice(0, 3))
-      )
-        throw new CheckError(
-          'La proyección histórica o las tres migraciones no coinciden con la referencia.',
-        );
-    }
+    const report = await inspect(client, mode, database, saved);
     console.log(JSON.stringify(report));
   } finally {
     await client.end();

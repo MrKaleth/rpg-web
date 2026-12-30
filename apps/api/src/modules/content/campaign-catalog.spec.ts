@@ -28,8 +28,8 @@ it('resolves both immutable editions in ContentModule and keeps classic versions
     const next = content.savedCampaign('last-bell', '1.1.0');
     expect(first).toBe(lastBell);
     expect(first).not.toHaveProperty('narrative');
-    expect(content.campaigns()).toStrictEqual([first]);
-    expect(content.campaign('last-bell')).toBe(first);
+    expect(content.campaigns()).toStrictEqual([pilot.definition]);
+    expect(content.campaign('last-bell')).toBe(content.campaigns()[0]);
     expect(next).toMatchObject({
       campaignId: 'last-bell',
       contentVersion: '1.1.0',
@@ -109,7 +109,7 @@ it('rejects unpublished editions with a missing graph or excluded class', () => 
   }
 });
 
-it('fails Nest initialization when the unpublished pilot has an invalid starting node', async () => {
+it('fails Nest initialization when the published pilot has an invalid starting node', async () => {
   vi.resetModules();
   vi.doMock('./last-bell.js', () => ({
     lastBellGraph: { ...lastBellGraph, initialNodeId: 'missing' },
@@ -129,10 +129,14 @@ it('fails Nest initialization when the unpublished pilot has an invalid starting
 });
 
 it.each(['1.0.0', '1.1.0'])(
-  'keeps graph data out of C1 list and detail mappers for %s',
+  'keeps the graph private and projects only the current scene in the detail for %s',
   (contentVersion) => {
     const definition = new ContentService().savedCampaign('last-bell', contentVersion);
+    const position = definition.narrative
+      ? createNarrativeState(definition.narrative)
+      : { currentNodeId: null, narrativeState: null };
     const run: CampaignRecord = {
+      ...position,
       id: 'run',
       userId: 'owner',
       campaignId: 'last-bell',
@@ -154,18 +158,46 @@ it.each(['1.0.0', '1.1.0'])(
         characters: [{ id: 'hero', ...createProtagonist({ name: 'Ada', classId: 'fighter' }) }],
       },
     };
-    for (const dto of [campaignSummary(run, definition), campaignDetail(run, definition)]) {
-      expect(dto.contentVersion).toBe(contentVersion);
-      expect(dto).not.toHaveProperty('narrative');
-      expect(JSON.stringify(dto)).not.toContain('flood');
+    const summary = campaignSummary(run, definition);
+    expect(summary.contentVersion).toBe(contentVersion);
+    expect(summary).not.toHaveProperty('narrative');
+    expect(JSON.stringify(summary)).not.toContain('flood');
+    const detail = campaignDetail({ ...run, decisions: [] }, definition);
+    expect(detail.contentVersion).toBe(contentVersion);
+    if (contentVersion === '1.0.0') {
+      expect(detail.narrative).toBeNull();
+      expect(JSON.stringify(detail)).not.toContain('flood');
+    } else {
+      expect(detail.narrative).toStrictEqual({
+        currentNodeId: 'flood',
+        kind: 'SCENE',
+        title: 'La crecida',
+        paragraphs: [
+          'El río se ha tragado el primer peldaño del puente. Desde la torre vacía llega una campanada. En la orilla, una niña se vuelve al oír su nombre.',
+          'El puente aguanta por los travesaños. Hay que pisar donde asoman los clavos.',
+        ],
+        choices: [
+          {
+            choiceId: 'approach-sluice',
+            label: 'Acercarse a la esclusa',
+            enabled: true,
+            blockedReason: null,
+          },
+        ],
+        recap: [],
+      });
     }
   },
 );
 
-it('preserves the C1 catalog and templates and refuses a new 1.1.0 creation before insertion', async () => {
+it('preserves C1 templates and refuses a new 1.0.0 creation before insertion', async () => {
+  const persisted = vi.fn();
   const repository = {
     creation: vi.fn<CampaignRepository['creation']>().mockResolvedValue(null),
-    insert: vi.fn<CampaignRepository['insert']>().mockResolvedValue('run'),
+    insert: vi.fn<CampaignRepository['insert']>().mockImplementation(async (prepare) => {
+      persisted(prepare());
+      return 'run';
+    }),
   };
   const module = await Test.createTestingModule({
     imports: [ContentModule],
@@ -178,9 +210,9 @@ it('preserves the C1 catalog and templates and refuses a new 1.1.0 creation befo
   try {
     const service = module.get(CampaignsService);
     const catalog = await service.catalog();
-    expect(catalog).toStrictEqual([{ ...lastBell, classes: expect.any(Array) }]);
+    expect(catalog).toStrictEqual([{ ...pilot.definition, classes: expect.any(Array) }]);
     const internal = module.get(ContentService).savedCampaign('last-bell', '1.1.0');
-    expect(campaignDto(internal)).toStrictEqual({ ...catalog[0], contentVersion: '1.1.0' });
+    expect(campaignDto(internal)).toStrictEqual(catalog[0]);
     const profiles = catalog[0].classes.map(({ classId, maxHp, attributes, resourceLimits }) => {
       const { strength, dexterity, constitution, intelligence, wisdom, charisma } = attributes;
       return [
@@ -208,22 +240,30 @@ it('preserves the C1 catalog and templates and refuses a new 1.1.0 creation befo
     const headers = ['Idempotency-Key', '6ba7b810-9dad-4ad1-80b4-00c04fd430c8'];
     const body = { campaignId: 'last-bell', protagonist: { name: 'Ada', classId: 'fighter' } };
     await expect(
-      service.create({ ...body, contentVersion: '1.1.0' }, headers),
+      service.create({ ...body, contentVersion: '1.0.0' }, headers),
     ).rejects.toMatchObject({
       status: 409,
       response: { code: 'CAMPAIGN_CONTENT_CHANGED' },
     });
-    expect(repository.insert).not.toHaveBeenCalled();
+    expect(persisted).not.toHaveBeenCalled();
     await expect(
-      service.create({ ...body, contentVersion: '1.0.0' }, headers),
+      service.create({ ...body, contentVersion: '1.1.0' }, headers),
     ).resolves.toStrictEqual({
       campaignRunId: 'run',
       created: true,
     });
-    expect(repository.insert).toHaveBeenCalledWith(
-      expect.objectContaining({ contentVersion: '1.0.0' }),
-      expect.objectContaining({ classId: 'fighter', level: 1, experience: 0, maxHp: 12 }),
-    );
+    expect(persisted).toHaveBeenCalledOnce();
+    expect(persisted).toHaveBeenCalledWith({
+      run: expect.objectContaining({
+        contentVersion: '1.1.0',
+        currentNodeId: 'flood',
+        narrativeState: {
+          schemaVersion: 1,
+          variables: { 'sluice-choice': 'UNDECIDED', 'heard-report': false },
+        },
+      }),
+      hero: expect.objectContaining({ classId: 'fighter', level: 1, experience: 0, maxHp: 12 }),
+    });
   } finally {
     await module.close();
   }

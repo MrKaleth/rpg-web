@@ -1,4 +1,10 @@
-import { classIdSchema, type CampaignDefinition } from '../content/campaigns.js';
+import type { CampaignDecision } from '../../generated/prisma/client.js';
+import { narrativeDetail } from './campaign-narrative.js';
+import {
+  classIdSchema,
+  type CampaignEdition,
+  type CampaignDefinition,
+} from '../content/campaigns.js';
 import { PartyMapper } from '../party/party.mapper.js';
 import { inconsistentCampaign } from './campaign-errors.js';
 import type { CampaignRecord } from './campaign.repository.js';
@@ -36,7 +42,7 @@ export function campaignDto(def: CampaignDefinition): CampaignDto {
   };
 }
 
-function inspect(run: CampaignRecord, def: CampaignDefinition) {
+export function inspect(run: CampaignRecord, def: CampaignDefinition) {
   const party = run.party;
   if (
     !party ||
@@ -50,7 +56,9 @@ function inspect(run: CampaignRecord, def: CampaignDefinition) {
   )
     inconsistentCampaign();
   for (const c of party.characters) {
-    if (!classIdSchema.safeParse(c.classId).success) inconsistentCampaign();
+    const parsed = classIdSchema.safeParse(c.classId);
+    if (!parsed.success || (c.isProtagonist && !def.classes.includes(parsed.data)))
+      inconsistentCampaign();
     if (c.isProtagonist && (c.protagonistOrdinal === null || c.partySlot !== 0))
       inconsistentCampaign();
     if (
@@ -66,6 +74,7 @@ function inspect(run: CampaignRecord, def: CampaignDefinition) {
     (run.status === 'SUCCESSION_PENDING' && heroes.length)
   )
     inconsistentCampaign();
+  const heroClass = heroes.length ? classIdSchema.parse(heroes[0].classId) : null;
   const header = {
     campaignRunId: run.id,
     campaignId: run.campaignId,
@@ -85,6 +94,7 @@ function inspect(run: CampaignRecord, def: CampaignDefinition) {
   return {
     header,
     hero: heroes[0],
+    heroClass,
     party: {
       id: party.id,
       name: party.name,
@@ -106,12 +116,16 @@ export function campaignSummary(run: CampaignRecord, def: CampaignDefinition): C
   };
 }
 
-export function campaignDetail(run: CampaignRecord, def: CampaignDefinition): CampaignDetailDto {
-  const { header, party, hero } = inspect(run, def);
+export function campaignDetail(
+  run: CampaignRecord & { decisions: CampaignDecision[] },
+  def: CampaignEdition,
+): CampaignDetailDto {
+  const { header, party, hero, heroClass } = inspect(run, def);
   return {
     ...header,
     rulesetVersion: run.rulesetVersion,
     progressionMode: def.progressionMode,
+    narrative: narrativeDetail(run, def, heroClass),
     currentProtagonistId: hero?.id ?? null,
     party,
   };

@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { request as rawRequest, type Server } from 'node:http';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import request from 'supertest';
+import request, { type Response } from 'supertest';
 import { beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { devCharacters } from '../prisma/development-data.js';
@@ -21,9 +21,9 @@ const runs = '/api/campaign-runs';
 const ownerId = randomUUID();
 const otherId = randomUUID();
 const userId = { in: [ownerId, otherId] };
-const missing = { code: 'CAMPAIGN_RUN_NOT_FOUND' };
-const inconsistent = { code: 'CAMPAIGN_STATE_INCONSISTENT' };
-const campaign = { campaignId: 'last-bell', contentVersion: '1.0.0' };
+const missing = failure('CAMPAIGN_RUN_NOT_FOUND');
+const inconsistent = failure('CAMPAIGN_STATE_INCONSISTENT');
+const campaign = { campaignId: 'last-bell', contentVersion: '1.1.0' };
 const title = 'La última campanada';
 const profile = { rulesetVersion: 'xp-v1', progressionMode: 'XP' };
 let http: ReturnType<typeof request>;
@@ -71,6 +71,12 @@ function digest(value: unknown) {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');
 }
 
+function failure(code: string) {
+  return ({ body }: Response) => {
+    expect(body).toStrictEqual({ code, message: expect.stringMatching(/\S/) });
+  };
+}
+
 // La segunda conexión comprueba todas las columnas sin imprimir claves en un diff de Vitest.
 async function state() {
   const orderBy = { id: 'asc' } as const;
@@ -79,7 +85,7 @@ async function state() {
       where: { id: userId },
       orderBy,
       include: {
-        campaignRuns: { orderBy },
+        campaignRuns: { orderBy, include: { decisions: { orderBy } } },
         parties: { orderBy, include: { characters: { orderBy } } },
       },
     }),
@@ -150,7 +156,7 @@ function stats(hero: (typeof devCharacters)[number]) {
 
 it('serves the three seed profiles and an empty collection without initializing a party', async () => {
   const before = await state();
-  const { body } = await http.get(catalog).expect(200);
+  const { body } = await http.get(catalog).expect('Cache-Control', 'no-store').expect(200);
   expect(body).toEqual([
     {
       ...campaign,
@@ -182,11 +188,20 @@ it.each(devCharacters)(
         userId: true,
         createdAt: true,
         updatedAt: true,
+        currentNodeId: true,
+        narrativeState: true,
+        decisions: true,
         party: { include: { characters: true } },
       },
     });
     expect(run.userId).toBe(ownerId);
     expect(run.updatedAt).toEqual(run.createdAt);
+    expect(run.currentNodeId).toBe('flood');
+    expect(run.narrativeState).toStrictEqual({
+      schemaVersion: 1,
+      variables: { 'sluice-choice': 'UNDECIDED', 'heard-report': false },
+    });
+    expect(run.decisions).toStrictEqual([]);
     const { party } = run;
     if (!party) throw new Error('Missing campaign party');
     expect(party).toMatchObject({
@@ -212,10 +227,35 @@ it.each(devCharacters)(
     };
     const before = await state();
     expect(await list()).toEqual([{ ...header, protagonist }]);
+    const openings: Record<string, string> = {
+      fighter: 'El puente aguanta por los travesaños. Hay que pisar donde asoman los clavos.',
+      cleric:
+        'El toque se parece al de difuntos, salvo por el silencio donde debería sonar la segunda nota.',
+      wizard:
+        'El eco llega un instante antes que el tañido. Ninguna corriente de aire explica eso.',
+    };
     expect(await detail(campaignRunId)).toEqual({
       ...header,
       ...profile,
       currentProtagonistId: id,
+      narrative: {
+        currentNodeId: 'flood',
+        kind: 'SCENE',
+        title: 'La crecida',
+        paragraphs: [
+          'El río se ha tragado el primer peldaño del puente. Desde la torre vacía llega una campanada. En la orilla, una niña se vuelve al oír su nombre.',
+          openings[classId],
+        ],
+        choices: [
+          {
+            choiceId: 'approach-sluice',
+            label: 'Acercarse a la esclusa',
+            enabled: true,
+            blockedReason: null,
+          },
+        ],
+        recap: [],
+      },
       party: {
         id: party.id,
         name: party.name,
@@ -272,7 +312,8 @@ it('isolates identical runs A/B from classic play and C even with a shared key a
     await http
       .get(runs + '/' + id)
       .set('X-User-Id', ownerId)
-      .expect(404, missing);
+      .expect(404)
+      .expect(missing);
   }
   await http.get('/api/party').expect(404, { code: 'PARTY_NOT_FOUND' });
 
@@ -280,7 +321,10 @@ it('isolates identical runs A/B from classic play and C even with a shared key a
   const before = await state();
   await replay(key, a);
   expect((await list()).map((item) => item.campaignRunId).sort()).toEqual([a, b].sort());
-  await http.get(runs + '/' + c).expect(404, missing);
+  await http
+    .get(runs + '/' + c)
+    .expect(404)
+    .expect(missing);
   expect(await detail(b)).toEqual(second);
   await http.get('/api/party').expect(200, classic);
   await http.get('/api/adventure-runs/active').expect(204);
@@ -294,11 +338,11 @@ it('orders by creation date descending, then by UUID descending for tied dates',
   const older = await create();
   await db.campaignRun.updateMany({
     where: { id: { in: [a, b] } },
-    data: { createdAt: new Date('2020-01-02') },
+    data: { createdAt: new Date('2020-01-02'), updatedAt: new Date('2020-01-02') },
   });
   await db.campaignRun.update({
     where: { id: older },
-    data: { createdAt: new Date('2020-01-01') },
+    data: { createdAt: new Date('2020-01-01'), updatedAt: new Date('2020-01-01') },
   });
   expect((await list()).map((run) => run.campaignRunId)).toEqual([
     ...[a, b].sort().reverse(),
@@ -319,13 +363,13 @@ it('replays the normalized intention without touching either timestamp, version 
   });
   expect(saved).toEqual({
     id,
-    creationFingerprint: digest(['create-campaign-v1', 'last-bell', '1.0.0', name, 'fighter']),
+    creationFingerprint: digest(['create-campaign-v1', 'last-bell', '1.1.0', name, 'fighter']),
   });
   expect((await detail(id)).party.characters[0].name).toBe(name);
   const before = await state();
   await replay(key, id, {
     protagonist: { classId: 'fighter', name },
-    contentVersion: '1.0.0',
+    contentVersion: '1.1.0',
     campaignId: 'last-bell',
   });
   for (const body of [
@@ -334,7 +378,7 @@ it('replays the normalized intention without touching either timestamp, version 
     { ...command(name), contentVersion: '2.0.0' },
     { ...command(name), campaignId: 'missing-campaign' },
   ]) {
-    await post(key, body).expect(409, { code: 'IDEMPOTENCY_KEY_REUSED' });
+    await post(key, body).expect(409).expect(failure('IDEMPOTENCY_KEY_REUSED'));
   }
   expect(await state()).toBe(before);
 });
@@ -351,9 +395,9 @@ it('resolves committed keys and historical reads before applying new creation re
     .mockReturnValue({ ...definition, classes: ['cleric'] });
   await replay(key, id);
   expect(available).not.toHaveBeenCalled();
-  await post(next, command('Dario', 'warrior')).expect(400, { code: 'INVALID_REQUEST' });
+  await post(next, command('Dario', 'warrior')).expect(400).expect(failure('INVALID_REQUEST'));
   expect(available).not.toHaveBeenCalled();
-  await post(next).expect(422, { code: 'CLASS_NOT_AVAILABLE' });
+  await post(next).expect(422).expect(failure('CLASS_NOT_AVAILABLE'));
   expect(available).toHaveBeenCalledWith(campaign.campaignId);
   available
     .mockClear()
@@ -362,11 +406,14 @@ it('resolves committed keys and historical reads before applying new creation re
   expect(await detail(id)).toEqual(original);
   expect((await list())[0]).toMatchObject({ title, ...campaign });
   expect(available).not.toHaveBeenCalled();
-  await post(next).expect(409, { code: 'CAMPAIGN_CONTENT_CHANGED' });
+  await post(next).expect(409).expect(failure('CAMPAIGN_CONTENT_CHANGED'));
   available.mockRestore();
-  await post(next, { ...command(), campaignId: 'missing' }).expect(404, {
-    code: 'CAMPAIGN_NOT_FOUND',
-  });
+  await post(next, { ...command(), contentVersion: '1.0.0' })
+    .expect(409)
+    .expect(failure('CAMPAIGN_CONTENT_CHANGED'));
+  await post(next, { ...command(), campaignId: 'missing' })
+    .expect(404)
+    .expect(failure('CAMPAIGN_NOT_FOUND'));
   expect(await state()).toBe(before);
   expect(await create(next)).not.toBe(id);
 });
@@ -393,13 +440,16 @@ it('rejects separate duplicate HTTP lines before consuming a creation key', asyn
 it('rejects malformed transport and extra fields without consuming the key', async () => {
   const before = await state();
   const key = randomUUID();
-  const invalid = { code: 'INVALID_REQUEST' };
-  const invalidKey = { code: 'INVALID_IDEMPOTENCY_KEY' };
-  await http.get(runs + '/bad-id').expect(400, { code: 'INVALID_CAMPAIGN_RUN_ID' });
-  await http.get(runs).query({ userId: otherId }).expect(400, invalid);
-  await http.post(runs).send(command()).expect(400, invalidKey);
+  const invalid = failure('INVALID_REQUEST');
+  const invalidKey = failure('INVALID_IDEMPOTENCY_KEY');
+  await http
+    .get(runs + '/bad-id')
+    .expect(400)
+    .expect(failure('INVALID_CAMPAIGN_RUN_ID'));
+  await http.get(runs).query({ userId: otherId }).expect(400).expect(invalid);
+  await http.post(runs).send(command()).expect(400).expect(invalidKey);
   for (const header of ['', 'not-a-uuid', key + ', ' + key]) {
-    await post(header).expect(400, invalidKey);
+    await post(header).expect(400).expect(invalidKey);
   }
   for (const body of [
     {},
@@ -412,29 +462,41 @@ it('rejects malformed transport and extra fields without consuming the key', asy
     { ...command(), protagonist: { ...command().protagonist, classId: null } },
     { ...command(), contentVersion: '1' },
   ]) {
-    await post(key, body).expect(400, invalid);
+    await post(key, body).expect(400).expect(invalid);
   }
   expect(await state()).toBe(before);
   await create(key);
 });
 
-it('requires the server-side development identity on all four endpoints', async () => {
+it('requires the server-side development identity on all five endpoints', async () => {
   const before = await state();
   vi.stubEnv('NODE_ENV', 'production');
-  const disabled = { code: 'DEV_ACCESS_DISABLED' };
+  const disabled = failure('DEV_ACCESS_DISABLED');
   for (const path of [catalog, runs, runs + '/' + randomUUID()]) {
-    await http.get(path).expect(403, disabled);
+    await http.get(path).expect(403).expect(disabled);
   }
-  await post(randomUUID()).expect(403, disabled);
+  await post(randomUUID()).expect(403).expect(disabled);
+  await http
+    .post(runs + '/' + randomUUID() + '/decisions')
+    .set('Idempotency-Key', randomUUID())
+    .send({ expectedVersion: 0, choiceId: 'approach-sluice' })
+    .expect(403)
+    .expect(disabled);
   expect(await state()).toBe(before);
 });
 
 async function expectBroken(id: string) {
   const before = await state();
-  await http.get(runs + '/' + id).expect(500, inconsistent);
-  await http.get(runs).expect(500, inconsistent);
+  await http
+    .get(runs + '/' + id)
+    .expect(500)
+    .expect(inconsistent);
+  await http.get(runs).expect(500).expect(inconsistent);
   vi.stubEnv('DEV_USERNAME', otherId);
-  await http.get(runs + '/' + id).expect(404, missing);
+  await http
+    .get(runs + '/' + id)
+    .expect(404)
+    .expect(missing);
   expect(await list()).toEqual([]);
   vi.stubEnv('DEV_USERNAME', ownerId);
   expect(await state()).toBe(before);
@@ -474,16 +536,21 @@ it('rejects a missing ordinal, a missing active protagonist and a missing party 
 
 it('supports a pending succession with no survivors and keeps past protagonists out of reserves', async () => {
   const id = await create();
-  const { party } = await detail(id);
+  const { party, updatedAt } = await detail(id);
   const predecessorId = party.characters[0].id;
   await db.character.update({
     where: { id: predecessorId },
     data: { isProtagonist: false, partySlot: null },
   });
-  await db.campaignRun.update({ where: { id }, data: { status: 'SUCCESSION_PENDING' } });
+  // La simulación de sucesión no representa una decisión y conserva la revisión inicial.
+  await db.campaignRun.update({ where: { id }, data: { status: 'SUCCESSION_PENDING', updatedAt } });
   const pending = await state();
   expect(await list()).toMatchObject([{ status: 'SUCCESSION_PENDING', protagonist: null }]);
-  expect(await detail(id)).toMatchObject({ currentProtagonistId: null, party: { characters: [] } });
+  expect(await detail(id)).toMatchObject({
+    currentProtagonistId: null,
+    party: { characters: [] },
+    narrative: { currentNodeId: 'flood', choices: [] },
+  });
   expect(await state()).toBe(pending);
 
   const partyId = party.id;
@@ -495,7 +562,7 @@ it('supports a pending succession with no survivors and keeps past protagonists 
       { ...devCharacters[1], id: companionId, partyId, partySlot: null },
     ],
   });
-  await db.campaignRun.update({ where: { id }, data: { status: 'ACTIVE' } });
+  await db.campaignRun.update({ where: { id }, data: { status: 'ACTIVE', updatedAt } });
   const active = await state();
   expect(await list()).toMatchObject([{ protagonist: { id: successorId, name: 'Aina' } }]);
   const current = await detail(id);
