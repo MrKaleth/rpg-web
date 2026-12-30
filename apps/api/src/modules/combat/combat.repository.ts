@@ -1,9 +1,10 @@
 import { isDeepStrictEqual } from 'node:util';
-import { getLevelProgress } from '@rpg/engine';
+import { getLevelProgress, ProgressionError } from '@rpg/engine';
 import type { CharacterInput } from './combatant.factory.js';
 import { ConflictException, Inject, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service.js';
 import { ContentService } from '../content/content.service.js';
+import { classicParty, classicPartyById } from '../party/party.query.js';
 import { isRunConflict, rethrowTransactionError } from '../adventures/run-errors.js';
 import {
   finishEncounter,
@@ -62,11 +63,17 @@ export class CombatRepository {
     return this.prisma.client
       .$transaction(
         async (tx) => {
-          const party = await tx.party.findUnique({
-            where: { userId },
+          const party = await tx.party.findFirst({
+            where: classicParty(userId),
             select: {
               id: true,
-              _count: { select: { adventureRuns: true } },
+              _count: {
+                select: {
+                  adventureRuns: true,
+                  // Ninguna ficha clásica puede tener ordinal, ni siquiera en reserva.
+                  characters: { where: { protagonistOrdinal: { not: null } } },
+                },
+              },
               characters: { ...activeCharacters, select: characterFields },
               adventureRuns: {
                 where: { status: 'ACTIVE' },
@@ -75,8 +82,14 @@ export class CombatRepository {
             },
           });
           if (!party) return null;
+          if (party._count.characters !== 0)
+            throw new ProgressionError('PROGRESSION_STATE_INCONSISTENT');
           const active = party.adventureRuns[0];
-          return { ...party, adventureRuns: active ? [await withReceipt(tx, active)] : [] };
+          return {
+            ...party,
+            _count: { adventureRuns: party._count.adventureRuns },
+            adventureRuns: active ? [await withReceipt(tx, active, userId)] : [],
+          };
         },
         { isolationLevel: 'RepeatableRead' },
       )
@@ -97,14 +110,15 @@ export class CombatRepository {
         await lockParty(tx, input);
         // Una derrota inmediata ya no figura en el índice de aventuras activas.
         // Tras esperar al otro inicio, su intento sí cuenta en el historial del grupo.
-        const currentCount = await tx.adventureRun.count({ where: { partyId } });
+        const scope = { partyId, party: classicParty(userId) };
+        const currentCount = await tx.adventureRun.count({ where: scope });
         if (currentCount !== input.expectedRunCount) return null;
 
         // La regularización no cambia el número de intentos. Comparamos solo la
         // entrada de la factoría, sin volver a tirar iniciativa ni invalidar por XP.
         const current = await tx.character.findMany({
           ...activeCharacters,
-          where: { ...activeCharacters.where, partyId },
+          where: { ...activeCharacters.where, ...scope, protagonistOrdinal: null },
           select: { ...characterFields, experience: true },
         });
         const characters = current.map(({ experience, ...character }) => {
@@ -116,7 +130,7 @@ export class CombatRepository {
         }
         const run = await tx.adventureRun.create({
           data: {
-            party: { connect: { id: partyId, userId } },
+            party: { connect: classicPartyById(partyId, userId) },
             adventureId,
             contentVersion,
             status: 'ACTIVE',
@@ -140,7 +154,7 @@ export class CombatRepository {
         .findFirst({
           where: {
             status: 'ACTIVE',
-            adventureRun: { status: 'ACTIVE', partyId, party: { userId } },
+            adventureRun: { status: 'ACTIVE', partyId, party: classicParty(userId) },
           },
           select: { id: true },
         })

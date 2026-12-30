@@ -4,6 +4,8 @@ El jugador elige una aventura, resuelve cada combate y decide cuándo continuar.
 
 ## Definición, intento y encuentro
 
+Desde [C1](campaign-runs.md) una cuenta puede tener varias partidas de campaña. Cada `AdventureRun` de este flujo sigue vinculado exclusivamente al grupo clásico. El inicio, la actividad, el detalle, las decisiones, la continuación y el abandono comprueban el dueño y `party.campaignRunId === null`. Abrir una campaña en otra pestaña conserva el intento clásico.
+
 ```mermaid
 erDiagram
     PARTY ||--o{ CHARACTER : incluye
@@ -98,9 +100,9 @@ Los GET validan cada JSONB y sus referencias, participantes, pertenencia al grup
 
 [CombatService](../apps/api/src/modules/combat/combat.service.ts) comparte el inicio con [AdventuresService](../apps/api/src/modules/adventures/adventures.service.ts). Los repositorios de combate y aventura comparten las [operaciones transaccionales](../apps/api/src/modules/adventures/run-persistence.ts).
 
-1. El servidor obtiene el usuario de desarrollo y usa lecturas `RepeatableRead` para reunir filas relacionadas en una misma vista. Calcula la transición del motor y valida el resultado antes de bloquear.
+1. El servidor resuelve el usuario de desarrollo. Reúne las filas de su grupo clásico en una vista coherente con `RepeatableRead`. Calcula la transición del motor y valida el resultado antes de bloquear.
 2. Al crear, todavía no hay fila de intento que bloquear. La transacción `ReadCommitted` bloquea la fila de la party propia y vuelve a contar sus intentos. Si el total difiere del observado en la lectura preliminar, otro inicio ya se confirmó y se devuelve 409. Esto cubre la derrota automática, que puede liberar el índice parcial de intento activo antes de despertar al segundo escritor. El inicio válido inserta juntos el intento activo y el combate y, si procede, cierra el intento en la misma transacción.
-3. Si la acción o continuación puede conceder una recompensa, se bloquea primero la party propia. En toda acción, continuación o abandono se bloquea la fila del intento propio mediante `SELECT … FOR UPDATE OF r` parametrizado. Tras esperar se relee el historial en otra sentencia de la misma transacción. Se comprueban estado activo, último ID, índice, estado de combate y revisión. Así se detecta una continuación incluso cuando la victoria anterior sigue en la misma versión.
+3. Si la acción o continuación puede conceder una recompensa, se bloquea primero la party clásica propia. En toda acción, continuación o abandono se bloquea la fila del intento propio mediante `SELECT … FOR UPDATE OF r` parametrizado. El `JOIN` vuelve a exigir propietario y `campaign_run_id IS NULL` sin bloquear el grupo para turnos ordinarios. Tras esperar se relee el historial en otra sentencia de la misma transacción. Se comprueban estado activo, último ID, índice, estado de combate y revisión. Así se detecta una continuación incluso cuando la victoria anterior sigue en la misma versión.
 4. Se inserta el siguiente combate o se actualiza condicionalmente el combate activo. Al cerrar el intento se comprueba de nuevo que siga activo y pertenezca al usuario. Una actualización que no afecta exactamente a una fila revierte todas las escrituras. La API solo entrega los eventos al confirmar.
 5. La petición perdedora recibe 409. Para decidir otra vez hace falta leer el estado actual. No se repiten decisiones ni tiradas automáticamente.
 
@@ -133,6 +135,8 @@ Una violación ajena a esos casos conserva su tratamiento de error interno. Los 
 ## Contrato HTTP
 
 Todas las rutas llevan el prefijo `/api`. Las escrituras reciben objetos JSON estrictos. El [contrato de aventuras](../apps/api/src/modules/adventures/dto/adventure-response.dto.ts) y el [contrato de combate](../apps/api/src/modules/combat/dto/combat-response.dto.ts) omiten las definiciones internas. El UUID persistente del personaje se expone en cada entrada del recibo de aventura. El combate mantiene los ID locales.
+
+El servidor rechaza la selección de otro grupo mediante propiedades adicionales del cuerpo. Un intento narrativo sintético devuelve `404 ADVENTURE_RUN_NOT_FOUND` antes de comparar versiones. Sin actividad clásica, `GET /api/adventure-runs/active` devuelve 204, incluso si solo existen campañas.
 
 | Método | Ruta                              | Respuesta satisfactoria                                    |
 | ------ | --------------------------------- | ---------------------------------------------------------- |

@@ -29,6 +29,7 @@ describe('Status', () => {
     await fixture.whenStable();
     expect(page.querySelector('h1')?.textContent).toBe('RPG Web');
     expect(page.querySelector('a')?.getAttribute('href')).toBe('/party');
+    expect(page.querySelector('a[href="/campaigns"]')?.textContent).toContain('Campañas');
     expect(page.textContent).toContain('Conectada');
     expect(page.textContent).toContain('test-engine');
     expect(page.textContent).toContain('Disponible');

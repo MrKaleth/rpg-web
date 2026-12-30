@@ -6,7 +6,16 @@ import * as combatState from '../src/modules/combat/combat-state.js';
 import type { CombatResponseDto } from '../src/modules/combat/dto/combat-response.dto.js';
 import { ContentService } from '../src/modules/content/content.service.js';
 import { checkProgression, reconcileParty } from '../src/modules/progression/reconciliation.js';
-import { attack, db, firstStrike, initiative, partyId, route, start } from './combat.fixture.js';
+import {
+  attack,
+  classicOwner,
+  db,
+  firstStrike,
+  initiative,
+  partyId,
+  route,
+  start,
+} from './combat.fixture.js';
 import { ledger, lethal, populateRewardParty, reachChief, strike } from './reward.fixture.js';
 
 const runs = '/api/adventure-runs';
@@ -116,11 +125,14 @@ it('checks and reconciles a fully current party without touching a row', async (
   await setCharacter(1, 300, 17);
   const before = await fingerprint();
   const database = await databaseName();
-  const report = await checkProgression(db, partyId);
+  const report = await checkProgression(db, classicOwner);
   expect(report.database).toBe(database);
   expect(report.characters.map((hero) => hero.status)).toEqual(['OK', 'OK', 'OK', 'OK']);
   expect(await fingerprint()).toBe(before);
-  expect(await reconcileParty(db, partyId, database)).toMatchObject({ updated: 0, skipped: 4 });
+  expect(await reconcileParty(db, classicOwner, database)).toMatchObject({
+    updated: 0,
+    skipped: 4,
+  });
   expect(await fingerprint()).toBe(before);
 });
 
@@ -136,7 +148,7 @@ it('reconciles an active character and a reserve once while preserving a prior r
   const before = await ledger();
   const digest = await fingerprint();
   const database = await databaseName();
-  const checked = await checkProgression(db, partyId);
+  const checked = await checkProgression(db, classicOwner);
   const [hero, caster, wizard, reserve] = before.party.characters;
   expect(checked.characters).toHaveLength(4);
   expect(checked.characters).toEqual(
@@ -166,7 +178,10 @@ it('reconciles an active character and a reserve once while preserving a prior r
   });
   expect(await fingerprint()).toBe(digest);
 
-  expect(await reconcileParty(db, partyId, database)).toMatchObject({ updated: 2, skipped: 2 });
+  expect(await reconcileParty(db, classicOwner, database)).toMatchObject({
+    updated: 2,
+    skipped: 2,
+  });
   const after = await ledger();
   expect(after).toEqual({
     ...before,
@@ -183,10 +198,13 @@ it('reconciles an active character and a reserve once while preserving a prior r
   const stable = await fingerprint();
   expect(stable).not.toBe(digest);
   for (let repetition = 0; repetition < 2; repetition++) {
-    expect(await reconcileParty(db, partyId, database)).toMatchObject({ updated: 0, skipped: 4 });
+    expect(await reconcileParty(db, classicOwner, database)).toMatchObject({
+      updated: 0,
+      skipped: 4,
+    });
     expect(await fingerprint()).toBe(stable);
   }
-  expect((await checkProgression(db, partyId)).characters.map((row) => row.status)).toEqual([
+  expect((await checkProgression(db, classicOwner)).characters.map((row) => row.status)).toEqual([
     'OK',
     'OK',
     'OK',
@@ -214,7 +232,7 @@ it('diagnoses an impossible level and rejects the whole party without downgradin
   await setCharacter(0, 400);
   await setCharacter(1, 299, 17);
   const before = await fingerprint();
-  const report = await checkProgression(db, partyId);
+  const report = await checkProgression(db, classicOwner);
   const [pending, invalid] = (await ledger()).party.characters;
   expect(report.characters).toEqual(
     expect.arrayContaining([
@@ -223,7 +241,7 @@ it('diagnoses an impossible level and rejects the whole party without downgradin
     ]),
   );
   expect(await fingerprint()).toBe(before);
-  await expect(reconcileParty(db, partyId, await databaseName())).rejects.toMatchObject({
+  await expect(reconcileParty(db, classicOwner, await databaseName())).rejects.toMatchObject({
     code: 'PROGRESSION_STATE_INCONSISTENT',
   });
   expect(await fingerprint()).toBe(before);
@@ -233,7 +251,7 @@ it('refuses reconciliation against a different database name before making any c
   await populateRewardParty();
   await setCharacter(0, 400);
   const before = await fingerprint();
-  await expect(reconcileParty(db, partyId, (await databaseName()) + '_wrong')).rejects.toThrow(
+  await expect(reconcileParty(db, classicOwner, (await databaseName()) + '_wrong')).rejects.toThrow(
     'DATABASE_CONFIRMATION_REQUIRED',
   );
   expect(await fingerprint()).toBe(before);

@@ -1,0 +1,151 @@
+<main>
+  <nav aria-label="Navegación de la partida">
+    <a routerLink="/campaigns">← Volver a campañas</a>
+  </nav>
+
+  <header>
+    <p class="eyebrow">Nueva partida</p>
+    <h1>{{ store.campaign()?.title ?? 'Crea tu protagonista' }}</h1>
+    @if (store.campaign(); as campaign) {
+      <p class="story">{{ campaign.description }}</p>
+      <p class="levels">
+        Nivel inicial {{ campaign.initialLevel }} · Progresión por {{ campaign.progressionMode }} ·
+        Nivel máximo {{ campaign.levelCap }}
+      </p>
+    }
+  </header>
+
+  @if (store.storageWarning()) {
+    <p class="notice" role="alert">
+      Esta pestaña no puede guardar la solicitud. Si recargas, podrías perder la opción de
+      reintentarla.
+    </p>
+  }
+  <div aria-live="polite" role="status">
+    @if (store.phase() === 'sending') {
+      <p>Guardando la partida…</p>
+    } @else if (store.confirmedId(); as id) {
+      <p>Partida guardada. <a [routerLink]="['/campaigns', id]">Abrir la partida</a></p>
+    }
+  </div>
+  @if (store.phase() === 'uncertain') {
+    <section class="pending" aria-labelledby="pending-title">
+      <h2 id="pending-title">Solicitud pendiente</h2>
+      <p role="alert">
+        La primera solicitud de
+        <strong>{{ store.name() }} · {{ role(store.classId() ?? '').label }}</strong> pudo haberse
+        confirmado. Reintentar recupera esa misma partida si ya se guardó.
+      </p>
+      <button #retry type="button" class="primary" (click)="store.retryPending()">
+        Reintentar solicitud pendiente
+      </button>
+      <a routerLink="/campaigns">Consultar mis partidas</a>
+      <p>
+        Descartar o editar los datos permite crear otra partida. La anterior seguirá guardada si se
+        confirmó.
+      </p>
+      <button type="button" class="secondary" (click)="discard()">
+        Descartar y empezar una nueva
+      </button>
+    </section>
+  } @else if (store.discarded() && !store.confirmedId()) {
+    <p role="status">
+      Solicitud descartada. Puede que la partida anterior ya se haya guardado.
+      <a routerLink="/campaigns">Consultar mis partidas</a>
+    </p>
+  }
+
+  @if (store.loading()) {
+    <p class="notice" role="status">Cargando la campaña…</p>
+  } @else if (store.catalogError(); as message) {
+    <div class="notice" role="alert">
+      <p>{{ message }}</p>
+      <button type="button" class="primary" (click)="store.reloadCatalog()" [disabled]="locked()">
+        Reintentar carga
+      </button>
+    </div>
+  } @else if (store.campaign(); as campaign) {
+    <form novalidate (submit)="submit($event)" [attr.aria-busy]="store.phase() === 'sending'">
+      <div class="choices">
+        <h2>Tu protagonista</h2>
+        <label for="hero-name">Nombre</label>
+        <input
+          id="hero-name"
+          #nameInput
+          type="text"
+          autocomplete="off"
+          spellcheck="false"
+          required
+          [value]="store.name()"
+          (input)="store.setName(nameInput.value)"
+          (blur)="touched.set(true)"
+          [disabled]="locked()"
+          [attr.aria-invalid]="invalid()"
+          aria-describedby="name-hint name-error"
+        />
+        <p id="name-hint">
+          De 2 a 24 caracteres. Puedes usar letras, espacios, guiones y apóstrofos.
+        </p>
+        <div id="name-error" aria-live="polite">
+          @if (invalid()) {
+            <p class="error">
+              Escribe un nombre válido. Separa las palabras con un espacio, un guion o un apóstrofo.
+            </p>
+          }
+        </div>
+        <fieldset [disabled]="locked()">
+          <legend>Clase</legend>
+          @for (option of campaign.classes; track option.classId) {
+            <label>
+              <input
+                type="radio"
+                name="hero-class"
+                required
+                [value]="option.classId"
+                [checked]="store.classId() === option.classId"
+                (change)="store.setClass(option.classId)"
+              />
+              <img
+                alt=""
+                width="42"
+                height="42"
+                [src]="'party/' + role(option.classId).emblem + '.svg'"
+              />
+              {{ option.name }}
+            </label>
+          }
+        </fieldset>
+      </div>
+      @if (selected(); as hero) {
+        <section class="preview" aria-live="polite" aria-label="Ficha inicial">
+          <img
+            alt=""
+            [src]="'party/' + role(hero.classId).emblem + '.svg'"
+            width="128"
+            height="128"
+          />
+          <h3>{{ hero.name }}</h3>
+          <p>{{ hero.description }}</p>
+          <strong>{{ hero.maxHp }} PG máximos</strong>
+          @for (capacity of capacities(); track capacity) {
+            <span> · {{ capacity }}</span>
+          }
+          <app-character-attributes [attributes]="hero.attributes" />
+        </section>
+      }
+      <footer>
+        @if (store.phase() !== 'uncertain' && store.error(); as error) {
+          <p class="error" role="alert">{{ error }}</p>
+        }
+        <button type="button" class="secondary" (click)="store.cancel()" [disabled]="locked()">
+          Cancelar
+        </button>
+        @if (store.phase() !== 'uncertain') {
+          <button type="submit" class="primary" [disabled]="locked() || !selected()">
+            {{ store.phase() === 'sending' ? 'Guardando…' : 'Crear partida' }}
+          </button>
+        }
+      </footer>
+    </form>
+  }
+</main>

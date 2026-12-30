@@ -1,7 +1,7 @@
 import { expect } from 'vitest';
 import { createPrismaClient } from '../src/database/prisma-client.js';
 import { reconcileParty } from '../src/modules/progression/reconciliation.js';
-import { db, partyId } from './combat.fixture.js';
+import { classicOwner, db, partyId } from './combat.fixture.js';
 import type { ledger } from './reward.fixture.js';
 
 export type Ledger = Awaited<ReturnType<typeof ledger>>;
@@ -46,7 +46,7 @@ export function progressed(before: Ledger, rewarded: boolean, includeReserve = f
 export function reconcile(client: typeof db) {
   const database = process.env['POSTGRES_DB'];
   if (!database) throw new Error('Missing test database name');
-  return reconcileParty(client, partyId, database);
+  return reconcileParty(client, classicOwner, database);
 }
 
 export async function independentReconciliation() {

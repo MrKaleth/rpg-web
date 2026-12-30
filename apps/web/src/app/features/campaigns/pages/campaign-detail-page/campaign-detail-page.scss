@@ -1,0 +1,91 @@
+@use '../../campaign';
+
+main {
+  max-width: 55rem;
+}
+
+.layout {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 25rem);
+  gap: clamp(2rem, 6vw, 6rem);
+  margin-top: clamp(1rem, 3vw, 3rem);
+}
+
+app-campaign-bell {
+  width: min(60%, 12rem);
+  margin: 0 auto 1rem;
+}
+
+h1 {
+  margin: 0.9rem auto 1.6rem;
+
+  &:focus-visible {
+    outline: 1px dotted var(--gold);
+  }
+}
+
+#saved {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  color: #a4e7cd;
+  font-weight: 600;
+  margin: 0 auto 0.7rem;
+}
+
+#saved svg {
+  width: 1.2rem;
+}
+
+time,
+.reference {
+  margin: 0.3rem 0 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+section {
+  display: grid;
+  gap: 1rem;
+}
+
+h2 {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  text-align: center;
+}
+
+h2::before,
+h2::after {
+  content: '';
+  height: 1px;
+  flex: 1;
+  background: linear-gradient(90deg, transparent, var(--line));
+}
+
+h2::after {
+  transform: scaleX(-1);
+}
+
+@media (max-width: 48rem) {
+  main {
+    max-width: 26rem;
+  }
+  .layout {
+    display: block;
+  }
+  app-campaign-bell {
+    display: none;
+  }
+  h1 {
+    margin: 0.55rem auto 0.9rem;
+    font-size: 2rem;
+  }
+  time,
+  .reference {
+    font-size: 0.85rem;
+  }
+}

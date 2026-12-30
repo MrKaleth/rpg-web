@@ -28,19 +28,54 @@ enum CombatStatus {
   @@map("combat_status")
 }
 
+enum CampaignRunStatus {
+  ACTIVE
+  SUCCESSION_PENDING
+  ENDED
+
+  @@map("campaign_run_status")
+}
+
 model User {
-  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  username  String   @unique @db.VarChar(50)
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
-  party     Party?
+  id           String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  username     String        @unique @db.VarChar(50)
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+  parties      Party[]
+  campaignRuns CampaignRun[]
 
   @@map("users")
 }
 
+model CampaignRun {
+  id                  String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId              String            @map("user_id") @db.Uuid
+  campaignId          String            @map("campaign_id")
+  contentVersion      String            @map("content_version")
+  rulesetVersion      String            @map("ruleset_version")
+  progressionMode     String            @map("progression_mode")
+  status              CampaignRunStatus @default(ACTIVE)
+  outcome             String?
+  version             Int               @default(0)
+  creationKey         String            @map("creation_key") @db.Uuid
+  creationFingerprint String            @map("creation_fingerprint")
+  createdAt           DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+  endedAt             DateTime?         @map("ended_at") @db.Timestamptz(3)
+  user                User              @relation(fields: [userId], references: [id], onDelete: Restrict)
+  party               Party?
+
+  @@unique([id, userId])
+  @@unique([userId, creationKey], map: "campaign_runs_user_creation_key_key")
+  @@index([userId, createdAt(sort: Desc), id(sort: Desc)])
+  @@map("campaign_runs")
+}
+
 model Party {
   id            String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  userId        String         @unique @map("user_id") @db.Uuid
+  userId        String         @map("user_id") @db.Uuid
+  campaignRunId String?        @unique @map("campaign_run_id") @db.Uuid
+  campaignRun   CampaignRun?   @relation(fields: [campaignRunId, userId], references: [id, userId], onDelete: Restrict, onUpdate: Restrict)
   name          String         @db.VarChar(100)
   gold          Int            @default(0)
   createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -49,32 +84,38 @@ model Party {
   characters    Character[]
   adventureRuns AdventureRun[]
 
+  // Prisma 7 exige también la pareja única para la relación compuesta uno a uno.
+  @@unique([campaignRunId, userId])
+  // La unicidad del grupo clásico por usuario usa un índice parcial en SQL.
+  @@index([userId])
   @@map("parties")
 }
 
 model Character {
-  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  partyId       String   @map("party_id") @db.Uuid
-  name          String   @db.VarChar(50)
-  classId       String   @map("class_id") @db.VarChar(50)
-  companionId   String?  @map("companion_id") @db.VarChar(100)
-  isProtagonist Boolean  @default(false) @map("is_protagonist")
-  partySlot     Int?     @map("party_slot") @db.SmallInt
-  level         Int      @default(1) @db.SmallInt
-  experience    Int      @default(0)
-  strength      Int      @db.SmallInt
-  dexterity     Int      @db.SmallInt
-  constitution  Int      @db.SmallInt
-  intelligence  Int      @db.SmallInt
-  wisdom        Int      @db.SmallInt
-  charisma      Int      @db.SmallInt
-  maxHp         Int      @map("max_hp") @db.SmallInt
-  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
-  party         Party    @relation(fields: [partyId], references: [id], onDelete: Restrict)
+  id                 String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  partyId            String   @map("party_id") @db.Uuid
+  name               String   @db.VarChar(50)
+  classId            String   @map("class_id") @db.VarChar(50)
+  companionId        String?  @map("companion_id") @db.VarChar(100)
+  isProtagonist      Boolean  @default(false) @map("is_protagonist")
+  protagonistOrdinal Int?     @map("protagonist_ordinal")
+  partySlot          Int?     @map("party_slot") @db.SmallInt
+  level              Int      @default(1) @db.SmallInt
+  experience         Int      @default(0)
+  strength           Int      @db.SmallInt
+  dexterity          Int      @db.SmallInt
+  constitution       Int      @db.SmallInt
+  intelligence       Int      @db.SmallInt
+  wisdom             Int      @db.SmallInt
+  charisma           Int      @db.SmallInt
+  maxHp              Int      @map("max_hp") @db.SmallInt
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  party              Party    @relation(fields: [partyId], references: [id], onDelete: Restrict)
 
   @@unique([partyId, partySlot])
   @@unique([partyId, companionId])
+  @@unique([partyId, protagonistOrdinal])
   @@map("characters")
 }
 

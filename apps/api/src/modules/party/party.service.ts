@@ -4,7 +4,7 @@ import { PrismaService } from '../../database/prisma.service.js';
 import { CurrentUserService } from '../users/current-user.service.js';
 import type { PartyResponseDto } from './dto/party-response.dto.js';
 import { PartyMapper } from './party.mapper.js';
-import { partySelect } from './party.query.js';
+import { checkClassicOrdinal, classicParty, partySelect } from './party.query.js';
 
 @Injectable()
 export class PartyService {
@@ -17,10 +17,11 @@ export class PartyService {
     try {
       const userId = await this.currentUser.getCurrentUserId();
       const party = await this.prisma.client.$transaction(
-        (tx) => tx.party.findUnique({ where: { userId }, select: partySelect }),
+        (tx) => tx.party.findFirst({ where: classicParty(userId), select: partySelect }),
         { isolationLevel: 'RepeatableRead' },
       );
       if (!party) throw new NotFoundException({ code: 'PARTY_NOT_FOUND' });
+      for (const character of party.characters) checkClassicOrdinal(character.protagonistOrdinal);
       return PartyMapper.toResponse(party);
     } catch (error) {
       rethrowDatabaseError(error);

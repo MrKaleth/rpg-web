@@ -1,0 +1,85 @@
+<main>
+  <nav aria-label="Navegación de campañas">
+    <a routerLink="/">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><use href="combat/icons.svg#arrow" /></svg>
+      Volver al inicio
+    </a>
+  </nav>
+
+  <header><h1>Campañas</h1></header>
+  @if (discarded) {
+    <p class="notice" role="status">
+      Has descartado la solicitud. Si la partida ya se había guardado, aparecerá en esta lista.
+    </p>
+  }
+  @let library = store.library();
+  @if (library.phase === 'loading') {
+    <p class="notice" role="status">Cargando campañas y partidas…</p>
+  } @else if (library.phase === 'error') {
+    <div class="notice">
+      <p role="alert">{{ library.error.message }}</p>
+      @if (store.canRetry()) {
+        <button type="button" class="primary" (click)="store.retry()">Reintentar</button>
+      }
+    </div>
+  } @else {
+    <section aria-labelledby="available" class="catalog">
+      <app-campaign-bell />
+      <div>
+        <h2 class="eyebrow" id="available">Campañas disponibles</h2>
+        @for (campaign of library.campaigns; track campaign.campaignId) {
+          <h3>{{ campaign.title }}</h3>
+          <p>{{ campaign.description }}</p>
+        } @empty {
+          <p>No hay campañas disponibles en este momento.</p>
+        }
+      </div>
+      @if (library.campaigns.length) {
+        <a class="primary" routerLink="/campaigns/new">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18" /></svg>
+          Nueva partida
+        </a>
+      }
+    </section>
+
+    <section aria-labelledby="saved">
+      <h2 id="saved">Mis partidas</h2>
+      @if (library.runs.length) {
+        <ul>
+          @for (run of library.runs; track run.campaignRunId) {
+            <li>
+              <a class="run" [routerLink]="['/campaigns', run.campaignRunId]">
+                @if (run.protagonist; as hero) {
+                  @let role = classes(hero.classId);
+                  @if (role.emblem !== 'unknown') {
+                    <img alt="" width="58" height="58" [src]="'party/' + role.emblem + '.svg'" />
+                  }
+                  <span class="hero">
+                    <strong>{{ hero.name }}</strong>
+                    {{ role.label }} · Nivel {{ hero.level }}
+                  </span>
+                } @else {
+                  <span class="hero"><strong>Sin protagonista</strong></span>
+                }
+                <span class="campaign">
+                  {{ run.title }}
+                  <span>{{ statuses[run.status] }}</span>
+                </span>
+                <span class="date">
+                  <time [attr.datetime]="run.createdAt">{{ date(run.createdAt) }}</time>
+                  Ref. {{ reference(run.campaignRunId) }}
+                </span>
+                <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m8 4 8 8-8 8" /></svg>
+              </a>
+            </li>
+          }
+        </ul>
+      } @else {
+        <div class="empty" role="status">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><use href="combat/icons.svg#book" /></svg>
+          <p>Todavía no tienes partidas guardadas.</p>
+        </div>
+      }
+    </section>
+  }
+</main>

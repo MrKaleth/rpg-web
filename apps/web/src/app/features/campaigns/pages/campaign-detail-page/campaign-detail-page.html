@@ -1,0 +1,53 @@
+<main>
+  <nav aria-label="Navegación de la partida">
+    <a routerLink="/campaigns">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><use href="combat/icons.svg#arrow" /></svg>
+      Volver a campañas
+    </a>
+  </nav>
+
+  @let detail = store.detail();
+  @if (detail.phase === 'loading') {
+    <p class="notice" role="status">Cargando partida…</p>
+  } @else if (detail.phase === 'error') {
+    <div class="notice">
+      <p role="alert">{{ detail.error.message }}</p>
+      @if (store.canRetry()) {
+        <button type="button" class="primary" (click)="store.retry()">Reintentar</button>
+      }
+    </div>
+  } @else {
+    @let run = detail.run;
+    <div class="layout">
+      <header>
+        <app-campaign-bell />
+        <p class="eyebrow">{{ statuses[run.status] }}</p>
+        <h1 #heading tabindex="-1" aria-describedby="saved">{{ run.title }}</h1>
+        <p id="saved">
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+          >
+            <circle cx="12" cy="12" r="10" />
+            <path d="m7 12 3.5 3.5 7-7" />
+          </svg>
+          Partida guardada
+        </p>
+        <time [attr.datetime]="run.createdAt">Creada el {{ date(run.createdAt) }}</time>
+        <p class="reference">Ref. {{ reference(run.campaignRunId) }}</p>
+      </header>
+
+      <section aria-labelledby="group">
+        <h2 id="group" class="eyebrow">{{ run.party.name }}</h2>
+        @for (character of run.party.characters; track character.id) {
+          <app-character-card [character]="character" />
+        } @empty {
+          <p class="notice">No hay personajes en el grupo.</p>
+        }
+      </section>
+    </div>
+  }
+</main>

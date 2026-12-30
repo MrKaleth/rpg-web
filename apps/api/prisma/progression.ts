@@ -15,11 +15,12 @@ async function run() {
   assertLocalDevelopment();
   const client = createPrismaClient();
   try {
-    const { database, characters } = await checkProgression(client);
+    const { database, characters, owners } = await checkProgression(client);
     const pending = characters.filter((row) => row.status === 'PENDING');
     const inconsistent = characters.filter((row) => row.status === 'INCONSISTENT');
     report({
       operation,
+      scope: 'classic',
       database,
       total: characters.length,
       ok: characters.length - pending.length - inconsistent.length,
@@ -51,8 +52,11 @@ async function run() {
         report({ partyId, skippedIds: rows.map((row) => row.id) });
         continue;
       }
+      const userId = owners.get(partyId);
+      if (!userId) throw new ProgressionError('PROGRESSION_STATE_INCONSISTENT');
+      const owner = { partyId, userId };
       try {
-        const result = await reconcileParty(client, partyId, confirmed);
+        const result = await reconcileParty(client, owner, confirmed);
         committed.push(partyId);
         updated += result.updated;
         skipped += result.skipped;
@@ -60,7 +64,7 @@ async function run() {
       } catch (error) {
         const code = error instanceof ProgressionError ? error.code : 'RECONCILIATION_FAILED';
         report({ error: code, partyId, committed, updated, skipped });
-        const other = await checkProgression(client, partyId);
+        const other = await checkProgression(client, owner);
         for (const row of other.characters) if (row.status === 'INCONSISTENT') report(row);
         return error instanceof ProgressionError ? 2 : 1;
       }

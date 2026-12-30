@@ -6,6 +6,8 @@ import { devCharacters, devParty, devUser } from './development-data.js';
 class SeedConflict extends Error {}
 
 async function seed(tx: Prisma.TransactionClient) {
+  // Serializa también el primer arranque, cuando todavía no existe la fila del usuario.
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${devUser.id}, 0))`;
   const user = await tx.user.findUnique({ where: { id: devUser.id } });
   if (!user) {
     await tx.user.create({ data: devUser });
@@ -13,21 +15,26 @@ async function seed(tx: Prisma.TransactionClient) {
     throw new SeedConflict('El UUID de dev_player pertenece a otro usuario.');
   }
 
-  const party = await tx.party.findUnique({ where: { id: devParty.id } });
+  const party = await tx.party.findFirst({
+    where: { userId: devUser.id, campaignRunId: null },
+    select: { id: true },
+  });
   if (!party) {
     await tx.party.create({ data: devParty });
-  } else if (party.userId !== devUser.id) {
-    throw new SeedConflict('El grupo de desarrollo pertenece a otro usuario.');
   }
+  const partyId = party?.id ?? devParty.id;
 
   let charactersCreated = 0;
   for (const data of devCharacters) {
-    const character = await tx.character.findUnique({ where: { id: data.id } });
+    const character = await tx.character.findUnique({
+      where: { id: data.id, partyId, party: { userId: devUser.id, campaignRunId: null } },
+      select: { protagonistOrdinal: true, companionId: true, isProtagonist: true },
+    });
     if (!character) {
-      await tx.character.create({ data });
+      await tx.character.create({ data: { ...data, partyId } });
       charactersCreated++;
     } else if (
-      character.partyId !== data.partyId ||
+      character.protagonistOrdinal !== null ||
       character.companionId !== data.companionId ||
       character.isProtagonist !== data.isProtagonist
     ) {

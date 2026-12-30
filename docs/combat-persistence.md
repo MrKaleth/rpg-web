@@ -108,11 +108,11 @@ Una incoherencia bloquea la operación y conserva la última fila guardada. El d
 
 ### Propiedad y lectura consistente
 
-`CurrentUserService` resuelve `DEV_USERNAME` únicamente en desarrollo. El cliente no elige al usuario, a la party ni al actor. La consulta por identificador restringe la búsqueda a la relación `Combat → AdventureRun → Party → User`. Tanto un identificador ajeno como uno inexistente producen `404 COMBAT_NOT_FOUND` antes de comprobar la versión remitida.
+`CurrentUserService` resuelve `DEV_USERNAME` únicamente en desarrollo. El cliente no elige al usuario, a la party ni al actor. La consulta por identificador restringe la búsqueda a la relación `Combat → AdventureRun → Party → User`. Desde [C1](campaign-runs.md) exige además `Party.campaignRunId IS NULL` en los accesos clásicos. Un combate inexistente, ajeno o de un grupo narrativo produce `404 COMBAT_NOT_FOUND` antes de comprobar la versión remitida.
 
 `CombatRepository.find()` utiliza una transacción de lectura con aislamiento `RepeatableRead`. Prisma puede cargar el combate y su aventura mediante varias consultas. Con este aislamiento todas observan la misma revisión de los datos, incluso si otra petición confirma la victoria entre las dos consultas.
 
-- `GET /api/combats/active` devuelve el combate actual. Si la party existe y no hay combate activo, devuelve `204` sin cuerpo. Si falta la party, devuelve `404 PARTY_NOT_FOUND`.
+- `GET /api/combats/active` devuelve el combate actual. Si la party clásica existe y no hay combate activo, devuelve `204` sin cuerpo. Si solo hay campañas o falta cualquier grupo, devuelve `404 PARTY_NOT_FOUND`.
 - `GET /api/combats/:combatId` también permite recuperar un combate finalizado.
 
 Los dos GET dejan intactos el documento y su versión. Al reiniciar el servidor, la consulta recupera la iniciativa, los HP y los recursos guardados. No repite las tiradas ni vuelve a ejecutar los turnos enemigos.

@@ -6,6 +6,7 @@ import {
   type ProgressionInput,
 } from '@rpg/engine';
 import { Prisma } from '../../generated/prisma/client.js';
+import { checkClassicOrdinal, classicParty } from '../party/party.query.js';
 
 export const progressionFields = {
   id: true,
@@ -17,22 +18,30 @@ export const progressionFields = {
 } satisfies Prisma.CharacterSelect;
 
 type Participant = ProgressionInput & { readonly id: string };
+export type PartyOwner = { partyId: string; userId: string };
 
 // El grupo ya está bloqueado. Solo la regularización incluye también las reservas.
-export function lockCharacters(
+export async function lockCharacters(
   tx: Prisma.TransactionClient,
-  partyId: string,
+  { partyId, userId }: PartyOwner,
   ids?: readonly string[],
 ) {
   if (ids?.length === 0) throw new ProgressionError('PROGRESSION_STATE_INCONSISTENT');
   const filter = ids
-    ? Prisma.sql`AND id IN (${Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`))})`
+    ? Prisma.sql`AND c.id IN (${Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`))})`
     : Prisma.empty;
-  return tx.$queryRaw<Participant[]>`
-    SELECT id, class_id AS "classId", level, experience, max_hp AS "maxHp", constitution
-    FROM characters WHERE party_id = ${partyId}::uuid ${filter}
-    ORDER BY id ASC FOR UPDATE
+  const rows = await tx.$queryRaw<(Participant & { protagonistOrdinal: number | null })[]>`
+    SELECT c.id, c.class_id AS "classId", c.level, c.experience, c.max_hp AS "maxHp",
+           c.constitution, c.protagonist_ordinal AS "protagonistOrdinal"
+    FROM characters c JOIN parties p ON p.id = c.party_id
+    WHERE p.id = ${partyId}::uuid AND p.user_id = ${userId}::uuid
+      AND p.campaign_run_id IS NULL ${filter}
+    ORDER BY c.id ASC FOR UPDATE OF c
   `;
+  return rows.map(({ protagonistOrdinal, ...character }) => {
+    checkClassicOrdinal(protagonistOrdinal);
+    return character;
+  });
 }
 
 export function planProgression(character: Participant, xp: number) {
@@ -51,11 +60,16 @@ export function planProgression(character: Participant, xp: number) {
 
 export async function verifyProgression(
   tx: Prisma.TransactionClient,
-  partyId: string,
+  { partyId, userId }: PartyOwner,
   plans: readonly ReturnType<typeof planProgression>[],
 ) {
   const saved = await tx.character.findMany({
-    where: { partyId, id: { in: plans.map((plan) => plan.id) } },
+    where: {
+      partyId,
+      party: classicParty(userId),
+      protagonistOrdinal: null,
+      id: { in: plans.map((plan) => plan.id) },
+    },
     orderBy: { id: 'asc' },
     select: progressionFields,
   });

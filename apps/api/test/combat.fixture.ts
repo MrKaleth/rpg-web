@@ -20,6 +20,7 @@ export const route = '/api/combats';
 export const ownerId = randomUUID();
 export const otherId = randomUUID();
 export const partyId = randomUUID();
+export const classicOwner = { partyId, userId: ownerId };
 export const otherPartyId = randomUUID();
 export const initiative = [20, 12, 8];
 export const firstStrike = [12, 4, 1]; // Cae un goblin y el superviviente falla el ataque.
@@ -70,6 +71,7 @@ beforeEach(async () => {
         db.adventureRun.deleteMany({ where: { partyId: fixtureIds } }),
         db.character.deleteMany({ where: { partyId: fixtureIds } }),
         db.party.deleteMany({ where: { id: fixtureIds, userId: { in: [ownerId, otherId] } } }),
+        db.campaignRun.deleteMany({ where: { userId: { in: [ownerId, otherId] } } }),
         db.user.deleteMany({ where: { id: { in: [ownerId, otherId] } } }),
       ]);
     }

@@ -2,13 +2,17 @@
 
 PostgreSQL 17.12 guarda el estado de la partida. La API NestJS accede a él mediante Prisma 7.10.0 y el adaptador `PrismaPg`. El [inicio rápido](../README.md#inicio-rápido) explica cómo preparar el entorno local. Ejecuta los comandos de esta guía desde la raíz.
 
+> **Actualización de 7C a C1.** Mantén la base habitual `rpg_web` con tres migraciones hasta seguir la [guía de migración manual](campaign-runs.md#migración-manual-de-rpg_web-después-de-fusionar-c1-en-main). Para probar C1 selecciona una base temporal independiente mediante `POSTGRES_DB` en el proceso y comprueba la conexión efectiva antes de migrar o arrancar la API.
+
 ## Modelo relacional
 
-El [esquema Prisma](../apps/api/prisma/schema.prisma) usa modelos en singular y propiedades en camelCase. El diagrama muestra las claves y los campos principales con sus nombres en PostgreSQL. Prisma Migrate registra su historial en `_prisma_migrations`, aparte de las seis tablas de dominio.
+El [esquema Prisma](../apps/api/prisma/schema.prisma) usa modelos en singular y propiedades en camelCase. El diagrama muestra las claves y los campos principales con sus nombres en PostgreSQL. Prisma Migrate registra su historial en `_prisma_migrations`, aparte de las siete tablas de dominio.
 
 ```mermaid
 erDiagram
-    users ||--o| parties : posee
+    users ||--o{ parties : posee
+    users ||--o{ campaign_runs : guarda
+    campaign_runs |o--o| parties : vincula
     parties ||--o{ characters : agrupa
     parties ||--o{ adventure_runs : inicia
     adventure_runs ||--o{ combats : contiene
@@ -25,9 +29,20 @@ erDiagram
         uuid id PK
         varchar username UK
     }
+    campaign_runs {
+        uuid id PK
+        uuid user_id FK
+        text campaign_id
+        text content_version
+        text ruleset_version
+        text progression_mode
+        campaign_run_status status
+        integer version
+    }
     parties {
         uuid id PK
-        uuid user_id FK, UK
+        uuid user_id FK
+        uuid campaign_run_id FK, UK
         varchar name
         integer gold
     }
@@ -37,6 +52,7 @@ erDiagram
         varchar class_id
         varchar companion_id
         boolean is_protagonist
+        integer protagonist_ordinal
         smallint party_slot
     }
     adventure_runs {
@@ -58,15 +74,16 @@ erDiagram
 ```
 
 - **`users`** identifica al jugador mediante un `username` único. La autenticación queda para el Hito 8.
-- **`parties`** guarda el nombre y el oro compartido. Cada grupo pertenece a un usuario y `UNIQUE (user_id)` permite como máximo un grupo por usuario.
-- **`characters`** guarda la identidad, el nivel, la experiencia, los seis atributos y los HP máximos de cada personaje. `UNIQUE (party_id, party_slot)` evita repetir posiciones activas y `UNIQUE (party_id, companion_id)` impide reclutar dos veces al mismo compañero. PostgreSQL admite varios `NULL` en ambos índices. Así caben varios personajes en reserva y varios sin identificador de compañero.
+- **`campaign_runs`** identifica cada [partida de campaña](campaign-runs.md), fija contenido y reglas y conserva estado, desenlace, revisión y datos de idempotencia. `UNIQUE(user_id, creation_key)` permite distinguir entre un reintento y otra partida del mismo guion.
+- **`parties`** admite como máximo un grupo clásico por usuario y un grupo por partida. `campaign_run_id` es único y opcional. La FK compuesta `(campaign_run_id, user_id)` garantiza el mismo dueño que en la partida. El oro pertenece al grupo clásico.
+- **`characters`** guarda la identidad, el nivel, la experiencia, los seis atributos y los HP máximos de cada personaje. `UNIQUE (party_id, party_slot)` evita repetir posiciones activas y `UNIQUE (party_id, companion_id)` impide reclutar dos veces al mismo compañero. PostgreSQL admite varios `NULL` en ambos índices. Así caben varios personajes en reserva y varios sin identificador de compañero. El ordinal de protagonista es único dentro del grupo cuando está presente. Dario y las demás fichas clásicas lo mantienen a `NULL`.
 - **`adventure_runs`** registra cada intento de un grupo, la versión del contenido y sus fechas. El estado inicial es `ACTIVE`. Los intentos terminados conservan su resultado `COMPLETED`, `FAILED` o `ABANDONED`.
 - **`combats`** conserva los encuentros de cada intento. Pasa de `ACTIVE` a `VICTORY`, `DEFEAT` o `ABANDONED`. La clave única `(adventure_run_id, encounter_index)` permite ordenar los encuentros sin duplicar la posición actual en la aventura.
 - **`adventure_rewards`** guarda el recibo de cada [victoria recompensable](adventure-rewards.md). La PK comparte el UUID del intento mediante FK con `ON DELETE RESTRICT`.
 
-PostgreSQL genera los demás UUID con `gen_random_uuid()`. Las claves foráneas obligatorias usan `ON DELETE RESTRICT` para proteger el historial. Las fechas son `timestamptz(3)`. El cliente de la API abre sus conexiones en UTC para que PrismaPg devuelva el instante almacenado sin el desfase de la zona local. La creación y el inicio usan `now()`. Prisma gestiona `updated_at` mediante `@updatedAt`, por lo que las escrituras SQL directas deben aportar ese valor.
+PostgreSQL genera las demás PK con `gen_random_uuid()`. Las claves foráneas obligatorias usan `ON DELETE RESTRICT` para proteger el historial. Las fechas son `timestamptz(3)`. El cliente de la API abre sus conexiones en UTC para que PrismaPg devuelva el instante almacenado sin el desfase de la zona local. La creación y el inicio tienen `now()` como valor predeterminado. Al crear una campaña la API proporciona el mismo instante para `created_at` y `updated_at`. Prisma gestiona `updated_at` mediante `@updatedAt`, por lo que las escrituras SQL directas deben aportar ese valor.
 
-El índice ordinario sobre `adventure_runs.party_id` permite consultar todo el historial del grupo. Las demás claves foráneas ya encabezan índices únicos.
+Los índices ordinarios sobre `parties.user_id` y `adventure_runs.party_id` cubren la búsqueda por propietario y el historial de intentos. El índice de `campaign_runs` ordena por usuario, fecha de creación e ID, los dos últimos descendentes.
 
 ## Contenido y estado del combate
 
@@ -88,17 +105,18 @@ La [migración de abandono](../apps/api/prisma/migrations/20261229175913_add_aba
 
 ## SQL manual
 
-La sección manual de la [migración inicial](../apps/api/prisma/migrations/20261229125226_init/migration.sql) completa el SQL generado por Prisma. Estos índices únicos parciales solo restringen las filas que cumplen su predicado.
+La [migración inicial](../apps/api/prisma/migrations/20261229125226_init/migration.sql) y la [cuarta migración](../apps/api/prisma/migrations/20261230074800_add_campaign_runs/migration.sql) completan el SQL generado por Prisma. Estos índices únicos parciales solo restringen las filas que cumplen su predicado.
 
-| Índice                                 | Clave              | Predicado               |
-| -------------------------------------- | ------------------ | ----------------------- |
-| `characters_one_protagonist_per_party` | `party_id`         | `is_protagonist = TRUE` |
-| `adventure_runs_one_active_per_party`  | `party_id`         | `status = 'ACTIVE'`     |
-| `combats_one_active_per_adventure`     | `adventure_run_id` | `status = 'ACTIVE'`     |
+| Índice                                 | Clave              | Predicado                 |
+| -------------------------------------- | ------------------ | ------------------------- |
+| `characters_one_protagonist_per_party` | `party_id`         | `is_protagonist = TRUE`   |
+| `adventure_runs_one_active_per_party`  | `party_id`         | `status = 'ACTIVE'`       |
+| `combats_one_active_per_adventure`     | `adventure_run_id` | `status = 'ACTIVE'`       |
+| `parties_one_classic_per_user`         | `user_id`          | `campaign_run_id IS NULL` |
 
-El primer índice garantiza **como máximo un protagonista por grupo**. La capa de aplicación deberá crear el grupo y su protagonista en la misma transacción para garantizar que exista uno. Los otros dos índices permiten conservar múltiples aventuras y combates finalizados.
+Los índices permiten como máximo un protagonista vigente por grupo, un intento activo por grupo, un combate activo por intento y un grupo clásico por usuario. El último se crea antes de retirar `parties_user_id_key`. La aplicación crea y verifica el grupo narrativo y su protagonista en la misma transacción que la partida.
 
-Los 14 `CHECK` personalizados aplican estas reglas a todas las escrituras.
+Los 14 `CHECK` personalizados de la primera migración siguen vigentes.
 
 | Tabla        | Reglas                                                                                           |
 | ------------ | ------------------------------------------------------------------------------------------------ |
@@ -108,9 +126,11 @@ Los 14 `CHECK` personalizados aplican estas reglas a todas las escrituras.
 | `characters` | `party_slot` nulo o desde 0. El protagonista debe tener `companion_id` nulo.                     |
 | `combats`    | `encounter_index >= 0` y `version >= 0`.                                                         |
 
+A ellos se suman los dos `CHECK` de recibos de 7B y los trece de C1. La [guía de partidas](campaign-runs.md#modelo-relacional-y-migración) detalla los ocho de `campaign_runs`, el oro narrativo a cero, los cuatro de ordinal y la unicidad compuesta adicional que exige Prisma 7.10.0.
+
 ## Revisión de futuras migraciones
 
-1. Parte de una base local con las migraciones versionadas aplicadas. Confirma la base y el usuario con `npm run db:check` y revisa `npm run db:migrate:status`. Prisma Migrate usa el permiso `CREATEDB` para crear una base temporal de comparación. Nunca uses `rpg_web` como base de sombra.
+1. Parte de una base temporal local con las migraciones versionadas aplicadas. Confirma la base y el usuario con `npm run db:check` y revisa `npm run db:migrate:status`. Prisma Migrate usa el permiso `CREATEDB` para crear una base temporal de comparación. Nunca uses `rpg_web` como base de sombra.
 2. Modifica el esquema, ejecuta `npm run db:format` y `npm run db:validate`. Genera un [borrador de migración](https://www.prisma.io/docs/orm/v7/prisma-migrate/workflows/customizing-migrations) con `npm run db:migrate:dev -- --name change_example --create-only`.
 3. Revisa el nuevo `migration.sql` antes de aplicarlo. Comprueba los cambios de nombres, los índices parciales y los `CHECK` de las columnas afectadas. Documenta el SQL manual en el borrador. Corrige una migración ya aplicada mediante otra nueva.
 4. Aplica el borrador revisado con `npm run db:migrate:dev` y regenera el cliente con `npm run db:generate`. Comprueba `npm run db:migrate:status` y `npm run db:migrate:diff`. Se espera un historial al día y ninguna diferencia entre el esquema de Prisma y la base local.
@@ -137,12 +157,12 @@ npm run db:seed
 npm run db:check
 ```
 
-El seed usa los [UUID fijos de desarrollo](../apps/api/prisma/development-data.ts) en una transacción. Crea los registros ausentes y conserva el oro, la experiencia, los atributos y las posiciones existentes. Si una identidad o una relación de propiedad entra en conflicto, revierte la operación.
+El seed usa los [UUID fijos de desarrollo](../apps/api/prisma/development-data.ts) en una transacción. Serializa por usuario con un bloqueo transaccional consultivo. Busca el grupo clásico por propietario y `campaign_run_id IS NULL`, incluso si ya existen campañas. Crea los registros clásicos ausentes y conserva el oro, la experiencia, los atributos y las posiciones existentes. Si una identidad o una relación de propiedad entra en conflicto, revierte la operación.
 
-En una base recién migrada sin partidas, ambas ejecuciones dejan el usuario `dev_player`, un grupo `Dev Party`, tres personajes de nivel 1, cero aventuras y cero combates. Dario es el protagonista (`fighter`, posición 0), seguido de Lyra (`cleric`, 1) y Aldren (`wizard`, 2). El seed conserva las partidas existentes.
+En una base recién migrada sin partidas, ambas ejecuciones dejan el usuario `dev_player`, un grupo `Dev Party`, tres personajes de nivel 1, cero aventuras, combates, recibos y campañas. Dario es el protagonista (`fighter`, posición 0), seguido de Lyra (`cleric`, 1) y Aldren (`wizard`, 2). El seed conserva las partidas existentes.
 
-- `npm run db:check` consulta la identidad de la conexión, la versión del servidor, los recuentos y la pertenencia de los personajes al grupo. Admite una base migrada pendiente del seed.
-- `npm run test:db` requiere una base temporal para los escenarios económicos y ejecuta las [pruebas de integridad](../apps/api/test/integrity.db-spec.ts) en PostgreSQL. Comprueba el código SQLSTATE y el nombre de la restricción en cada rechazo esperado, verifica la recuperación del JSONB y revierte sus escrituras. Las [pruebas HTTP de combate](../apps/api/test/combat.db-spec.ts) confirman datos temporales para hacerlos visibles desde conexiones independientes, verifican concurrencia y reanudación y retiran únicamente los registros de esos usuarios temporales.
+- `npm run db:check` consulta la identidad de la conexión, la versión del servidor, los siete recuentos y la pertenencia de las fichas iniciales al grupo clásico. Admite una base migrada pendiente del seed.
+- `npm run test:db` requiere una base temporal para las pruebas de integración y ejecuta las [pruebas de integridad](../apps/api/test/integrity.db-spec.ts) en PostgreSQL. Comprueba el código SQLSTATE y el nombre de la restricción en cada rechazo esperado, verifica la recuperación del JSONB y revierte sus escrituras. Las [pruebas HTTP de combate](../apps/api/test/combat.db-spec.ts) confirman datos temporales para hacerlos visibles desde conexiones independientes, verifican concurrencia y reanudación y retiran únicamente los registros de esos usuarios temporales. Las [pruebas de campaña](campaign-runs.md#estrategia-de-pruebas) cubren la creación atómica, la repetición de solicitudes y el aislamiento de ambos modos.
 - `npm test` funciona sin PostgreSQL. El contrato de `GET /api/health` sigue limitado a la API y el motor.
 
 ## Configuración y diagnóstico
@@ -161,6 +181,6 @@ En Prisma 7 con TypeScript 6.0.3, algunos `select` e `include` anidados pueden d
 
 ## Fichas heredadas de 7B
 
-[La progresión de 7C](character-progression.md) usa las seis tablas y las tres migraciones existentes. `experience` admite hasta 2 147 483 647. `max_hp` es un SMALLINT positivo de hasta 32 767. El CHECK de nivel sigue en 1–20 y la aplicación admite 1 y 2. Los recursos máximos se derivan de la clase y el nivel.
+[La progresión de 7C](character-progression.md) conserva sus reglas en el esquema de C1. `experience` admite hasta 2 147 483 647. `max_hp` es un SMALLINT positivo de hasta 32 767. El CHECK de nivel sigue en 1–20 y la aplicación admite 1 y 2. Los recursos máximos se derivan de la clase y el nivel.
 
-Con una copia de seguridad verificada, ejecuta `npm run progression:check` y revisa el destino y las inconsistencias. Solo `npm run progression:reconcile` con confirmación explícita de la base aplica las mejoras históricas por grupo. Las migraciones, el seed, el arranque y las consultas no ejecutan esa regularización.
+Con una copia de seguridad verificada, ejecuta `npm run progression:check` y revisa el destino y las inconsistencias. Solo `npm run progression:reconcile` con confirmación explícita de la base aplica las mejoras históricas de los grupos clásicos. Las migraciones, el seed, el arranque y las consultas no ejecutan esa regularización.

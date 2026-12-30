@@ -10,9 +10,59 @@ Devuelve **200 OK** cuando la API ejecuta `getEngineInfo()`. Los campos `status`
 { "status": "ok", "engine": { "name": "@rpg/engine" } }
 ```
 
+## Campañas y partidas
+
+Estas rutas comparten la [identidad provisional de desarrollo](#acceso-provisional). La cuenta se resuelve en NestJS. Usa rutas sin parámetros de consulta, GET sin cuerpo y POST con `application/json`. Consulta los [ejemplos de creación, respuesta y listado](campaign-runs.md#contrato-rest-y-ejemplos) y los [DTO](../apps/api/src/modules/campaigns/campaign-response.dto.ts).
+
+| Petición                                | Éxito     | Respuesta                                                                                                |
+| --------------------------------------- | --------- | -------------------------------------------------------------------------------------------------------- |
+| `GET /api/campaigns`                    | 200       | Catálogo de definiciones disponibles para nuevas partidas.                                               |
+| `GET /api/campaign-runs`                | 200       | Lista propia en orden `createdAt DESC, campaignRunId DESC`, sin paginación. Devuelve `[]` si está vacía. |
+| `POST /api/campaign-runs`               | 201 o 200 | `{ "campaignRunId": "<UUID>" }` y `Location: /api/campaign-runs/<UUID>`.                                 |
+| `GET /api/campaign-runs/:campaignRunId` | 200       | Partida propia con la definición exacta fijada al crear y el grupo asociado.                             |
+
+El catálogo incluye `campaignId`, `title`, `description`, `contentVersion`, `rulesetVersion`, `progressionMode`, `initialLevel`, `levelCap`, `maxSuccessions` y `classes`. Cada clase indica `classId`, `name`, `description`, `maxHp`, `attributes` y `resourceLimits`. Consulta las [tres plantillas de La última campanada](campaign-runs.md#catálogo-y-ficha-inicial).
+
+El listado y el detalle se entregan con `Cache-Control: no-store`. Comparten `campaignRunId`, `campaignId`, `title`, `contentVersion`, `status`, `outcome`, `version`, `createdAt`, `updatedAt` y `endedAt`. Las fechas se expresan en ISO 8601 UTC. `status` admite `ACTIVE`, `SUCCESSION_PENDING` y `ENDED`. Solo `ENDED` lleva `outcome` y `endedAt` distintos de `null`.
+
+- El resumen añade `protagonist` con `id`, `name`, `classId` y `level`, o `null` si no hay protagonista vigente.
+- El detalle añade `rulesetVersion`, `progressionMode`, `currentProtagonistId` (UUID o `null`) y `party` con `id`, `name` y `characters`. Cada ficha sigue el [formato del grupo](#respuesta-correcta) con `protagonistOrdinal` adicional, entero positivo o `null`. Los protagonistas históricos quedan fuera del grupo actual. La referencia al vigente evita repetir la ficha. El oro del grupo clásico, el usuario y los datos de idempotencia quedan fuera de los DTO.
+
+### Creación y errores
+
+Envía una única cabecera `Idempotency-Key` con un UUID por intención y únicamente estos campos.
+
+```json
+{
+  "campaignId": "last-bell",
+  "contentVersion": "1.0.0",
+  "protagonist": { "name": "Lyra", "classId": "cleric" }
+}
+```
+
+`campaignId` admite de 1 a 100 caracteres ASCII alfanuméricos, guion y guion bajo, con primer carácter alfanumérico. `contentVersion` consta de tres enteros decimales separados por puntos, sin ceros iniciales redundantes y con un máximo total de 30 caracteres. El [nombre normalizado](campaign-runs.md#nombre-y-unicode) admite de 2 a 24 puntos de código. `classId` admite `fighter`, `cleric` y `wizard`.
+
+La primera creación devuelve **201**. Repetir la misma intención confirmada con la misma cuenta devuelve **200** y conserva el ID, la cabecera `Location`, las fechas y la revisión. Para recuperar un resultado incierto conserva clave y cuerpo originales. Una clave distinta permite crear otra partida idéntica. La [resolución de idempotencia](campaign-runs.md#idempotencia-y-transacción-de-creación) precede a la comprobación de las restricciones vigentes.
+
+Los errores usan el formato `{ "code": "CAMPAIGN_RUN_NOT_FOUND" }`.
+
+| HTTP | `code`                                                   | Condición                                                                                                       |
+| ---- | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| 400  | `INVALID_IDEMPOTENCY_KEY`                                | Falta la cabecera, aparece varias veces, contiene una lista o el valor no es un UUID.                           |
+| 400  | `INVALID_REQUEST`, `INVALID_CAMPAIGN_RUN_ID`             | Solicitud inválida, incluidas propiedades adicionales, clase ajena al dominio global o UUID de ruta incorrecto. |
+| 403  | `DEV_ACCESS_DISABLED`                                    | Identidad de desarrollo deshabilitada.                                                                          |
+| 404  | `DEV_USER_NOT_FOUND`, `CAMPAIGN_NOT_FOUND`               | Falta la cuenta configurada o la campaña pedida para una creación nueva.                                        |
+| 404  | `CAMPAIGN_RUN_NOT_FOUND`                                 | Partida ajena o inexistente.                                                                                    |
+| 409  | `CAMPAIGN_CONTENT_CHANGED`                               | La versión para una creación nueva dejó de estar vigente.                                                       |
+| 409  | `IDEMPOTENCY_KEY_REUSED`                                 | La cuenta ya confirmó esa clave con otros datos.                                                                |
+| 422  | `CLASS_NOT_AVAILABLE`                                    | Clase reconocida que la definición de campaña excluye.                                                          |
+| 500  | `CAMPAIGN_STATE_INCONSISTENT`                            | Incoherencia de la partida propia, su grupo, protagonista o contenido histórico.                                |
+| 500  | Errores de progresión del grupo, `INTERNAL_SERVER_ERROR` | Ficha incoherente o fallo interno inesperado.                                                                   |
+| 503  | `DATABASE_UNAVAILABLE`                                   | Indisponibilidad temporal de la persistencia.                                                                   |
+
 ## `GET /api/party`
 
-La pantalla [Mi grupo](http://localhost:4200/party) consulta el grupo del usuario actual con todos sus personajes activos y en reserva.
+La pantalla [Mi grupo](http://localhost:4200/party) consulta el grupo clásico del usuario actual con todos sus personajes activos y en reserva.
 
 Cada respuesta correcta incluye `Cache-Control: no-store`. NestJS lee la party y sus personajes con `RepeatableRead`. El oro y la experiencia son los saldos persistentes actuales.
 
@@ -95,11 +145,13 @@ El cuerpo de error contiene únicamente el código estable `code`. Angular puede
 | ---- | ----------------------- | ------------------------------------------------------------- |
 | 403  | `DEV_ACCESS_DISABLED`   | El acceso provisional está deshabilitado fuera de desarrollo. |
 | 404  | `DEV_USER_NOT_FOUND`    | Falta el usuario de desarrollo configurado.                   |
-| 404  | `PARTY_NOT_FOUND`       | El usuario existe y aún carece de grupo.                      |
+| 404  | `PARTY_NOT_FOUND`       | El usuario existe y aún carece de grupo clásico.              |
 | 500  | `INTERNAL_SERVER_ERROR` | El servidor encontró un error inesperado.                     |
 | 503  | `DATABASE_UNAVAILABLE`  | La API detectó que la base de datos no está disponible.       |
 
 ## Aventuras
+
+Las aventuras y los combates se limitan al grupo clásico. Una campaña `ACTIVE` es independiente de la actividad de ese grupo. Si solo existen campañas, `GET /api/adventure-runs/active` devuelve 204 y `GET /api/combats/active` devuelve `404 PARTY_NOT_FOUND`. Un identificador de un intento o combate fuera del ámbito clásico recibe el mismo 404 que un identificador ajeno.
 
 Consulta la [tabla REST y los ejemplos de intentos](adventure-flow.md#contrato-http). `GET /api/adventures` ofrece el entrenamiento y la guarida. `GET /api/adventure-runs/active` resuelve el intento actual, incluso si acaba de terminar un encuentro intermedio. `GET /api/adventure-runs/:runId` también recupera resultados. Para comenzar se envía `adventureId` por POST a `/api/adventure-runs`. Para continuar o abandonar se envían `expectedLastCombatId` y `expectedCombatVersion` por POST a `/api/adventure-runs/:runId/continue` o `/api/adventure-runs/:runId/abandon`. Un conflicto de revisión o fase devuelve 409 `ADVENTURE_STATE_CONFLICT`.
 

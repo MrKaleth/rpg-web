@@ -19,7 +19,7 @@ beforeEach(async () => {
   findParty.mockReset();
   const client = {
     user: { findUnique: findUser },
-    $transaction: (read: (tx: unknown) => unknown) => read({ party: { findUnique: findParty } }),
+    $transaction: (read: (tx: unknown) => unknown) => read({ party: { findFirst: findParty } }),
   };
   const fixture = await Test.createTestingModule({ imports: [PartyModule] })
     .overrideProvider(PrismaService)
@@ -41,7 +41,7 @@ it('GET /api/party ignores client identifiers and only serves the configured use
   const http = request(app.getHttpServer());
   await http
     .get('/api/party')
-    .query({ userId: 'other', username: 'other', partyId: 'other' })
+    .query({ userId: 'other', username: 'other', partyId: 'other', campaignRunId: 'other' })
     .set('X-User-Id', 'other')
     .expect('Cache-Control', 'no-store')
     .expect(200, party);
@@ -50,7 +50,7 @@ it('GET /api/party ignores client identifiers and only serves the configured use
     expect.objectContaining({ where: { username: 'scout' } }),
   );
   expect(findParty).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({ where: { userId: 'scout-id' } }),
+    expect.objectContaining({ where: { userId: 'scout-id', campaignRunId: null } }),
   );
 });
 
@@ -71,6 +71,7 @@ it('propagates distinct not-found codes for users and parties', async () => {
 });
 
 it.each([
+  [{ protagonistOrdinal: 1 }, 'PROGRESSION_STATE_INCONSISTENT'],
   [{ level: 2, experience: 299 }, 'PROGRESSION_STATE_INCONSISTENT'],
   [{ level: 3, experience: 900 }, 'UNSUPPORTED_PROGRESSION_LEVEL'],
   [{ classId: 'missing' }, 'UNSUPPORTED_PROGRESSION_CLASS'],
@@ -83,6 +84,7 @@ it.each([
   'reports invalid progression %j without exposing or repairing the character',
   async (change, code) => {
     const character = Object.freeze({
+      protagonistOrdinal: null,
       classId: 'fighter',
       level: 1,
       experience: 0,
@@ -98,7 +100,7 @@ it.each([
     });
     await request(app.getHttpServer()).get('/api/party').expect(500, { code });
     expect(findParty).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ where: { userId: 'scout-id' } }),
+      expect.objectContaining({ where: { userId: 'scout-id', campaignRunId: null } }),
     );
   },
 );

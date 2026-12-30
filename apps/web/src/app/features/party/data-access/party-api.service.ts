@@ -43,7 +43,7 @@ function validProgression({ level, experience, progression }: Character): boolea
   );
 }
 
-function validCharacter(character: Character): boolean {
+export function validCharacter(character: Character): boolean {
   const {
     id,
     name,
@@ -62,6 +62,7 @@ function validCharacter(character: Character): boolean {
     (companionId === null || text(companionId)) &&
     typeof isProtagonist === 'boolean' &&
     (partySlot === null || amount(partySlot)) &&
+    amount(character.experience) &&
     positive(maxHp) &&
     !!attributes &&
     [

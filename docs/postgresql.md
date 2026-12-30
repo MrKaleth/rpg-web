@@ -4,6 +4,8 @@ Esta alternativa al [servicio nativo](../README.md#preparar-postgresql) requiere
 
 ## Arranque y estado
 
+Para seguir el [inicio rápido de C1](../README.md#inicio-rápido), usa un entorno de Compose independiente y un volumen nuevo. Define `POSTGRES_DB=rpg_c1_local` en la terminal. Cambiar esa variable por sí sola no inicializa otra base en un volumen ya poblado. Conserva los volúmenes existentes y verifica el puerto publicado antes de conectar.
+
 Desde la raíz, con el archivo `.env` preparado y Docker iniciado, ejecuta los siguientes comandos.
 
 ```sh
@@ -22,11 +24,11 @@ Comprueba que la imagen sea [`postgres:17.12`](https://hub.docker.com/_/postgres
 Estos comandos usan el cliente `psql` del propio contenedor. Si cambiaste `POSTGRES_USER` o `POSTGRES_DB`, sustituye los argumentos de `-U` y `-d`. Introduce la contraseña de tu archivo local cuando la pida.
 
 ```sh
-docker compose exec postgres psql -h 127.0.0.1 -U rpg_local -d rpg_web -W -c "SELECT current_user, current_database();"
-docker compose exec postgres psql -U rpg_local -d rpg_web -c "SELECT schemaname, tablename FROM pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema');"
+docker compose exec postgres psql -h 127.0.0.1 -U rpg_local -d rpg_c1_local -W -c "SELECT current_user, current_database();"
+docker compose exec postgres psql -U rpg_local -d rpg_c1_local -c "SELECT schemaname, tablename FROM pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema');"
 ```
 
-Espera el usuario y la base de datos configurados en la primera consulta. En un volumen nuevo la segunda debe devolver cero filas. Si aparecen tablas de otro proyecto, revisa la identidad del volumen antes de continuar y conserva los datos. Después de seguir el [inicio rápido](../README.md#inicio-rápido) deben aparecer las cinco tablas de dominio y `_prisma_migrations`. El comando `npm run db:check` verifica la conexión desde el equipo.
+Espera el usuario y la base de datos configurados en la primera consulta. En un volumen nuevo la segunda debe devolver cero filas. Si aparecen tablas de otro proyecto, revisa la identidad del volumen antes de continuar y conserva los datos. Después de seguir el [inicio rápido](../README.md#inicio-rápido) deben aparecer las siete tablas de dominio y `_prisma_migrations`. El comando `npm run db:check` verifica la conexión desde el equipo.
 
 ## Persistencia y parada
 

@@ -1,6 +1,8 @@
 import { Injectable, InternalServerErrorException, NotFoundException } from '@nestjs/common';
 import { abilityDefinitionSchema } from '@rpg/engine';
 import { z } from 'zod';
+import { campaignSchema, lastBell, type CampaignDefinition } from './campaigns.js';
+import { identifier, version } from './identifiers.js';
 import {
   goblinHideout,
   goblinHideoutV1_0_0,
@@ -19,14 +21,8 @@ export type {
 // La pertenencia a esta lista determina la vigencia, al margen del orden y la numeración.
 const current: readonly AdventureDefinition[] = [trainingGround, goblinHideout];
 const historical: readonly AdventureDefinition[] = [goblinHideoutV1_0_0];
-const identifier = z
-  .string()
-  .max(100)
-  .regex(/^[A-Za-z0-9][A-Za-z0-9_-]*$/);
-const version = z
-  .string()
-  .max(30)
-  .regex(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/);
+const availableCampaigns: readonly CampaignDefinition[] = [lastBell];
+const archivedCampaigns: readonly CampaignDefinition[] = [];
 const encounterSchema = z.strictObject({
   id: identifier,
   name: z.string().regex(/\S/),
@@ -130,12 +126,49 @@ function freezeContent(value: object): void {
   Object.freeze(value);
 }
 
+export function validateCampaigns(
+  available: readonly CampaignDefinition[],
+  archived: readonly CampaignDefinition[],
+): void {
+  const ids = new Set(available.map((entry) => entry.campaignId));
+  if (ids.size !== available.length) invalidContent();
+  const versions = new Set<string>();
+  for (const campaign of [...available, ...archived]) {
+    if (!campaignSchema.safeParse(campaign).success) invalidContent();
+    const key = `${campaign.campaignId}@${campaign.contentVersion}`;
+    if (versions.has(key)) invalidContent();
+    versions.add(key);
+  }
+}
+
 @Injectable()
 export class ContentService {
   constructor() {
     validateCatalog(current, historical);
+    validateCampaigns(availableCampaigns, archivedCampaigns);
     freezeContent(current);
     freezeContent(historical);
+    freezeContent(availableCampaigns);
+    freezeContent(archivedCampaigns);
+  }
+
+  campaigns(): readonly CampaignDefinition[] {
+    return availableCampaigns;
+  }
+
+  campaign(id: string): CampaignDefinition {
+    const campaign = this.campaigns().find((entry) => entry.campaignId === id);
+    if (!campaign) throw new NotFoundException({ code: 'CAMPAIGN_NOT_FOUND' });
+    return campaign;
+  }
+
+  savedCampaign(id: string, version: string): CampaignDefinition {
+    // La definición fijada puede estar retirada del catálogo de nuevas partidas.
+    const campaign = [...availableCampaigns, ...archivedCampaigns].find(
+      (entry) => entry.campaignId === id && entry.contentVersion === version,
+    );
+    if (!campaign) throw new InternalServerErrorException({ code: 'CAMPAIGN_STATE_INCONSISTENT' });
+    return campaign;
   }
 
   catalog(): readonly AdventureDefinition[] {

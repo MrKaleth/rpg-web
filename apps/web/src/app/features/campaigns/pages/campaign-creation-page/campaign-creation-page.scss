@@ -1,0 +1,154 @@
+@use '../../campaign';
+
+main {
+  max-width: 57rem;
+}
+p {
+  margin: 0.6rem 0;
+}
+.story {
+  max-width: 52ch;
+  margin-inline: auto;
+  color: var(--muted);
+}
+.levels,
+a {
+  color: var(--gold);
+}
+.levels,
+#name-hint,
+#name-error {
+  font-size: 0.88rem;
+}
+form,
+.pending {
+  display: grid;
+  border: 1px solid var(--line);
+  padding: clamp(1rem, 3vw, 2rem);
+  background: linear-gradient(125deg, #181f2c, var(--panel));
+  border-radius: 0.8rem;
+  gap: 1.6rem;
+}
+form {
+  grid-template-columns: 1fr 1fr;
+  margin-top: 1.45rem;
+}
+.pending {
+  max-width: 42rem;
+  margin: auto;
+  gap: 0.85rem;
+  text-align: center;
+  p {
+    margin: 0;
+  }
+  a {
+    padding-bottom: 1rem;
+    border-bottom: 1px solid var(--line);
+  }
+}
+h2,
+h3 {
+  font: normal 1.75rem/1.1 var(--title);
+  margin: 0 0 0.8rem;
+}
+h3 {
+  font-size: 2rem;
+}
+.choices,
+fieldset {
+  min-width: 0;
+}
+input {
+  accent-color: var(--gold);
+}
+input[type='text'],
+fieldset label,
+.secondary {
+  font: inherit;
+  color: inherit;
+  background: #090e17a1;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid #838b9b;
+  border-radius: 0.35rem;
+}
+input[type='text'] {
+  width: 100%;
+  margin-top: 0.4rem;
+}
+input[aria-invalid='true'] {
+  border-color: #ffaba2;
+}
+fieldset {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+  padding: 0;
+  border: 0;
+  margin: 1.4rem 0 0;
+  label {
+    display: grid;
+    justify-items: center;
+    padding: 0.6rem 0;
+    font-size: clamp(0.82rem, 2vw, 1rem);
+    cursor: pointer;
+    gap: 0.28rem;
+    &:has(:checked) {
+      background: #433424;
+      border-color: var(--gold);
+      color: #ffe8b6;
+    }
+    &:has(:focus-visible) {
+      outline: 3px solid #fff1ab;
+      outline-offset: 3px;
+    }
+  }
+}
+legend {
+  margin-bottom: 0.5rem;
+}
+.preview {
+  text-align: center;
+  min-width: 0;
+  background: radial-gradient(ellipse at 50% 20%, #2c3d57, transparent 58%);
+}
+.preview p,
+#name-hint {
+  color: var(--muted);
+}
+.error {
+  color: #ffb1a6;
+}
+footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 1rem;
+  padding-top: 1.2rem;
+  border-top: 1px solid var(--line);
+  grid-column: 1/-1;
+  flex-wrap: wrap;
+  p {
+    width: 100%;
+  }
+}
+.secondary {
+  cursor: pointer;
+}
+.secondary:hover {
+  border-color: var(--gold);
+}
+button:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+@media (max-width: 47rem) {
+  form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  main {
+    max-width: 29rem;
+  }
+  footer button {
+    flex: auto;
+  }
+}

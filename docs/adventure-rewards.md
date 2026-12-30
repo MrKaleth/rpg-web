@@ -4,6 +4,8 @@ Al completar una aventura elegible, el grupo recibe oro y cada participante reci
 
 ## Catálogo y elegibilidad
 
+Estas recompensas pertenecen al modo clásico. Una [partida de campaña](campaign-runs.md) mantiene su grupo y sus fichas independientes. Durante C1 el grupo narrativo conserva `gold = 0` y queda fuera de las concesiones de oro y XP de la guarida.
+
 [ContentService](../apps/api/src/modules/content/content.service.ts) distingue la lista vigente del archivo histórico. Al arrancar valida definiciones y referencias, rechaza pares de ID y versión repetidos, exige un solo contenido vigente por aventura y congela ambas listas. El catálogo público ofrece dos opciones.
 
 | Definición                | Versión | Disponible para iniciar | Oro del grupo | XP por personaje |
@@ -20,7 +22,7 @@ Una definición sin recompensa lleva `rewards: null`. Si la declara, ambos impor
 
 ```mermaid
 erDiagram
-    USERS ||--o| PARTIES : posee
+    USERS ||--o{ PARTIES : posee
     PARTIES ||--o{ CHARACTERS : incluye
     PARTIES ||--o{ ADVENTURE_RUNS : inicia
     ADVENTURE_RUNS ||--|{ COMBATS : contiene
@@ -28,6 +30,7 @@ erDiagram
     PARTIES {
         uuid id PK
         int gold
+        uuid campaign_run_id FK
     }
     CHARACTERS {
         uuid id PK
@@ -79,7 +82,7 @@ flowchart TD
     C -. "Cualquier fallo" .-> M["Rollback sin eventos"]
 ```
 
-[finishEncounter](../apps/api/src/modules/adventures/run-persistence.ts) reúne las rutas de escritura. El plan, el estado del combate y el del intento se vuelven a contrastar con la definición exacta. La revisión se compara antes de la escritura condicional, que exige un único combate activo de esa versión. La creación inserta la revisión cero. El cierre exige una fila activa sin fecha de fin. [grantReward](../apps/api/src/modules/rewards/reward.repository.ts) usa el mismo cliente transaccional.
+[finishEncounter](../apps/api/src/modules/adventures/run-persistence.ts) reúne las rutas de escritura. El plan, el estado del combate y el del intento se vuelven a contrastar con la definición exacta. La revisión se compara antes de la escritura condicional, que exige un único combate activo de esa versión. La creación inserta la revisión cero. El cierre exige una fila activa sin fecha de fin. [grantReward](../apps/api/src/modules/rewards/reward.repository.ts) usa el mismo cliente transaccional. Antes de calcular saldos comprueba que el intento `COMPLETED` pertenece al grupo clásico del usuario. La condición se repite al actualizar y releer el oro. Las operaciones de ficha comprueban grupo, propietario, ámbito clásico y ordinal nulo. Incluso una invocación interna con un intento narrativo y un UUID de grupo clásico se rechaza dentro de la transacción.
 
 ### Destinatarios
 
@@ -117,7 +120,7 @@ sequenceDiagram
 
 Los incrementos usan `updateMany` con `increment`, filtro de propiedad y saldo previo menor o igual a `2147483647 - importe`. La escritura de XP incluye nivel y HP máximos solo al subir. Se exige una fila por actualización y se releen los saldos y máximos antes del commit. No hay saturación. Los errores se propagan para revertir combate, versión, snapshot, cierre, recibo y saldos antes de responder. Los eventos calculados se descartan.
 
-Una petición obsoleta obtiene 409. La última barrera es un INSERT normal y la PK compartida. En PrismaPg se reconoce `P2002` únicamente con `meta.modelName = AdventureReward` y `meta.driverAdapterError.cause` con `kind = UniqueConstraintViolation`, `originalCode = 23505` e índice `constraint.index = adventure_rewards_pkey`. Esta colisión inesperada produce 500 tras el rollback. Los índices de exclusividad de 7A conservan sus propios conflictos. La garantía cubre una concesión por intento. Otro intento elegible concede de nuevo. La API no ofrece idempotencia general ni reenvía decisiones con revisiones nuevas.
+Una petición obsoleta obtiene 409. La última barrera es un INSERT normal y la PK compartida. En PrismaPg se reconoce `P2002` únicamente con `meta.modelName = AdventureReward` y `meta.driverAdapterError.cause` con `kind = UniqueConstraintViolation`, `originalCode = 23505` e índice `constraint.index = adventure_rewards_pkey`. Esta colisión inesperada produce 500 tras el rollback. Los índices de exclusividad de 7A conservan sus propios conflictos. La garantía cubre una concesión por intento. Otro intento elegible concede de nuevo. La idempotencia de [creación de campañas](campaign-runs.md#idempotencia-y-transacción-de-creación) se limita a ese POST. El combate mantiene el control de revisión y nunca reenvía decisiones con revisiones nuevas.
 
 ## Lecturas y contrato HTTP
 
@@ -201,8 +204,8 @@ Una pérdida de respuesta no permite deducir si hubo commit. Se consulta el comb
 ## Verificación y protección de datos
 
 1. Confirma la base local y el usuario de desarrollo sin imprimir credenciales. Antes de migrar una partida existente, crea una copia con `pg_dump -Fc`, inspecciónala con `pg_restore --list` y verifica la restauración en una base aislada. Conserva los archivos fuera del repositorio y restringe su acceso.
-2. En una transacción de solo lectura y vista consistente, registra claves, recuentos, saldos y huellas SHA-256 por fila y tabla. Ordena por PK, normaliza fechas en UTC y ordena recursivamente las claves de los objetos conservando los arrays, nulos y snapshots completos. Compara la misma huella de cinco tablas antes y después. Registra por separado la de seis tablas.
-3. Comprueba la actualización de la copia y la instalación limpia de toda la cadena con `npm run db:migrate:deploy`. Revisa `npm run db:migrate:status`, `npm run db:migrate:diff` y los CHECK en PostgreSQL. La migración no crea recibos anteriores.
+2. En una transacción de solo lectura y vista consistente, registra claves, recuentos, saldos y huellas SHA-256 por fila y tabla. Ordena por PK, normaliza fechas en UTC y ordena recursivamente las claves de los objetos conservando los arrays, nulos y snapshots completos. En el paso histórico de 7A a 7B se comparaban cinco tablas y se registraba la nueva referencia de seis. Para C1 sigue la [comparación de seis y siete tablas](campaign-runs.md#protección-de-datos-y-huellas-sha-256) y utiliza una referencia propia para la copia con recibos previos.
+3. Comprueba la actualización de la copia y la instalación limpia de toda la cadena con `npm run db:migrate:deploy`. Revisa `npm run db:migrate:status`, `npm run db:migrate:diff` y los CHECK en PostgreSQL. Comprueba que se conservan los recibos históricos, sus fechas y destinatarios, sin concesiones retroactivas.
 4. Ejecuta `npm test` desde la raíz para motor, API y Angular. Usa `npm run test:db` con `POSTGRES_DB` del proceso apuntando a una base temporal local ya migrada. La suite hace commits reales sobre fixtures exclusivos. Verifica los datos en conexiones independientes y elimina solo los recursos de prueba, empezando por los recibos si se limpian filas.
 5. Para comprobar la persistencia, usa un usuario temporal por `DEV_USERNAME` y ejecuta la API compilada con `npm run start:api` y Angular con `npm run dev:web` en procesos separados. Juega, recarga el resultado y vuelve al grupo. Comprueba un GET de party por activación. Reinicia solo la API con la misma configuración y compara el recibo y los saldos.
 

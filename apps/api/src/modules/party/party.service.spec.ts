@@ -4,8 +4,8 @@ import { PrismaService } from '../../database/prisma.service.js';
 import { CurrentUserService } from '../users/current-user.service.js';
 import { PartyService } from './party.service.js';
 
-const findUnique = vi.fn();
-const $transaction = vi.fn((read: (tx: unknown) => unknown) => read({ party: { findUnique } }));
+const findFirst = vi.fn();
+const $transaction = vi.fn((read: (tx: unknown) => unknown) => read({ party: { findFirst } }));
 const getCurrentUserId = vi.fn();
 const party = { id: 'party', name: 'Fellowship', gold: 9 };
 const attributes = {
@@ -44,7 +44,7 @@ let service: PartyService;
 
 beforeEach(async () => {
   $transaction.mockClear();
-  findUnique.mockReset();
+  findFirst.mockReset();
   getCurrentUserId.mockReset().mockResolvedValue('current-user');
   const module = await Test.createTestingModule({
     providers: [
@@ -57,14 +57,14 @@ beforeEach(async () => {
 });
 
 it('selects only the current party and its ordered character fields in a consistent transaction', async () => {
-  findUnique.mockResolvedValue({ ...party, characters: [] });
+  findFirst.mockResolvedValue({ ...party, characters: [] });
   await expect(service.getParty()).resolves.toEqual({ ...party, characters: [] });
   expect(getCurrentUserId).toHaveBeenCalledOnce();
   expect($transaction).toHaveBeenCalledExactlyOnceWith(expect.any(Function), {
     isolationLevel: 'RepeatableRead',
   });
-  expect(findUnique).toHaveBeenCalledExactlyOnceWith({
-    where: { userId: 'current-user' },
+  expect(findFirst).toHaveBeenCalledExactlyOnceWith({
+    where: { userId: 'current-user', campaignRunId: null },
     select: {
       id: true,
       name: true,
@@ -77,6 +77,7 @@ it('selects only the current party and its ordered character fields in a consist
           classId: true,
           companionId: true,
           isProtagonist: true,
+          protagonistOrdinal: true,
           partySlot: true,
           level: true,
           experience: true,
@@ -106,7 +107,7 @@ it('groups attributes, preserves slot zero and nulls, and excludes internal fiel
     experience: 400,
     maxHp: 10,
   };
-  findUnique.mockResolvedValue({
+  findFirst.mockResolvedValue({
     ...party,
     userId: 'current-user',
     createdAt: new Date(),
@@ -114,6 +115,7 @@ it('groups attributes, preserves slot zero and nulls, and excludes internal fiel
       ...character,
       ...attributes,
       partyId: party.id,
+      protagonistOrdinal: null,
       updatedAt: new Date(),
     })),
   });
@@ -143,18 +145,18 @@ it.each([
   'projects %s at level %i with %i XP without changing the source',
   async (classId, level, experience, progression, resourceLimits) => {
     const character = { ...hero, classId, level, experience };
-    const record = Object.freeze({ ...character, ...attributes });
-    findUnique.mockResolvedValue({ ...party, characters: [record] });
+    const record = Object.freeze({ ...character, ...attributes, protagonistOrdinal: null });
+    findFirst.mockResolvedValue({ ...party, characters: [record] });
     await expect(service.getParty()).resolves.toStrictEqual({
       ...party,
       characters: [{ ...character, attributes, progression, resourceLimits }],
     });
-    expect(findUnique).toHaveBeenCalledOnce();
+    expect(findFirst).toHaveBeenCalledOnce();
   },
 );
 
 it('distinguishes a missing party from an empty one', async () => {
-  findUnique.mockResolvedValue(null);
+  findFirst.mockResolvedValue(null);
   await expect(service.getParty()).rejects.toMatchObject({
     status: 404,
     response: { code: 'PARTY_NOT_FOUND' },

@@ -61,17 +61,23 @@ async function setup() {
   const tx = {
     $queryRaw: vi.fn().mockResolvedValue([{ id: run.partyId }]),
     party: {
-      findUnique: vi.fn().mockResolvedValue({
+      findFirst: vi.fn().mockResolvedValue({
         id: run.partyId,
         characters: activeCharacters(),
         adventureRuns: [],
-        _count: { adventureRuns: 0 },
+        _count: { adventureRuns: 0, characters: 0 },
       }),
     },
     adventureRun: {
+      findFirst: vi.fn().mockResolvedValue(null),
       count: vi.fn().mockResolvedValue(0),
       create: vi.fn().mockResolvedValue({ id: run.id, startedAt: run.startedAt }),
-      findUniqueOrThrow: vi.fn().mockResolvedValue(run),
+      findUniqueOrThrow: vi.fn().mockResolvedValue({
+        ...run,
+        party: {
+          characters: run.party.characters.map((hero) => ({ ...hero, protagonistOrdinal: null })),
+        },
+      }),
     },
     character: { findMany: vi.fn().mockResolvedValue(current) },
     combat: { create: vi.fn().mockResolvedValue({ id: run.combats[0].id }) },
@@ -101,8 +107,38 @@ async function setup() {
       runStatus: 'ACTIVE',
       reward: null,
     });
-  return { client, tx, create, current, run };
+  return { client, tx, create, current, run, repository };
 }
+
+it('restricts active combat and historical lookup to the classic party before checking versions', async () => {
+  const { tx, repository } = await setup();
+  const party = { userId: 'user', campaignRunId: null };
+  await expect(repository.find('user', 'combat-id')).resolves.toBeNull();
+  await expect(repository.find('user')).resolves.toBeNull();
+  expect(tx.adventureRun.findFirst).toHaveBeenNthCalledWith(
+    1,
+    expect.objectContaining({ where: { party, combats: { some: { id: 'combat-id' } } } }),
+  );
+  expect(tx.adventureRun.findFirst).toHaveBeenNthCalledWith(
+    2,
+    expect.objectContaining({ where: { party, status: 'ACTIVE' } }),
+  );
+  expect(tx.party.findFirst).toHaveBeenLastCalledWith({ where: party, select: { id: true } });
+  expect(tx.adventureReward.findUnique).not.toHaveBeenCalled();
+});
+
+it('rejects narrative ordinals in any classic slot before starting a combat', async () => {
+  const { tx, repository } = await setup();
+  tx.party.findFirst.mockResolvedValueOnce({
+    characters: activeCharacters(),
+    adventureRuns: [],
+    _count: { adventureRuns: 0, characters: 1 },
+  });
+  await expect(repository.getParty('user')).rejects.toMatchObject({
+    code: 'PROGRESSION_STATE_INCONSISTENT',
+  });
+  expect(tx.adventureRun.create).not.toHaveBeenCalled();
+});
 
 it('rechecks active slots after locking the party and accepts XP changes within a level', async () => {
   const { client, tx, current, create, run } = await setup();
@@ -112,18 +148,41 @@ it('rechecks active slots after locking the party and accepts XP changes within 
     isolationLevel: 'ReadCommitted',
   });
   const active = { where: { partySlot: { not: null } }, orderBy: { partySlot: 'asc' } };
-  expect(tx.party.findUnique).toHaveBeenCalledExactlyOnceWith({
-    where: { userId: 'user' },
-    select: expect.objectContaining({ characters: { ...active, select: fields } }),
+  const party = { userId: 'user', campaignRunId: null };
+  expect(tx.party.findFirst).toHaveBeenCalledExactlyOnceWith({
+    where: party,
+    select: expect.objectContaining({
+      characters: { ...active, select: fields },
+      _count: {
+        select: {
+          adventureRuns: true,
+          characters: { where: { protagonistOrdinal: { not: null } } },
+        },
+      },
+    }),
   });
   expect(tx.$queryRaw).toHaveBeenCalledExactlyOnceWith(expect.any(Array), run.partyId, 'user');
   expect(tx.$queryRaw).toHaveBeenCalledBefore(tx.character.findMany);
   expect(tx.character.findMany).toHaveBeenCalledExactlyOnceWith({
-    where: { ...active.where, partyId: run.partyId },
+    where: { ...active.where, partyId: run.partyId, party, protagonistOrdinal: null },
     orderBy: active.orderBy,
     select: { ...fields, experience: true },
   });
   expect(tx.character.findMany).toHaveBeenCalledBefore(tx.adventureRun.create);
+  expect(tx.adventureRun.count).toHaveBeenCalledExactlyOnceWith({
+    where: { party, partyId: run.partyId },
+  });
+  expect(tx.adventureRun.create).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      data: expect.objectContaining({ party: { connect: { id: run.partyId, AND: party } } }),
+    }),
+  );
+  expect(tx.adventureRun.findUniqueOrThrow).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ where: { id: run.id, party } }),
+  );
+  expect(tx.adventureReward.findUnique).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ where: { adventureRunId: run.id, adventureRun: { party } } }),
+  );
   expect(tx.combat.create).toHaveBeenCalledOnce();
 });
 

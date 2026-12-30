@@ -6,6 +6,8 @@ La mejora se confirma junto con la [recompensa](adventure-rewards.md). Las avent
 
 ## Qué determina el nivel
 
+Los protagonistas de [campaña](campaign-runs.md#catálogo-y-ficha-inicial) empiezan en nivel 1 con 0 XP y las mismas reglas `xp-v1`. Cada ficha tiene progreso propio. En C1, las recompensas de aventura y los comandos administrativos de progresión se aplican exclusivamente a los grupos clásicos.
+
 El **nivel objetivo** se deduce de la experiencia acumulada. El **nivel aplicado** es `characters.level` y determina las capacidades disponibles. La curva jugable tiene dos umbrales, 0 y 300 XP. Subir conserva todos los XP. Ni siquiera 900 XP habilitan un nivel adicional en esta versión.
 
 | Nivel aplicado |        XP | Objetivo | Estado y efecto                              |
@@ -67,7 +69,7 @@ El [dominio de progresión](../packages/engine/src/progression/progression.ts) s
 | `calculateLevelUp(input)`                     | A partir de `classId`, `level`, `experience` resultante, `maxHp` y `constitution` devuelve `previousLevel`, `level`, `deltaMaxHp`, `maxHp` y `changed`. |
 | `getClassResources(classId, level)`           | Devuelve las capacidades máximas por identificador de recurso. Para el guerrero devuelve `{}`.                                                          |
 
-NestJS valida propiedad y estado, obtiene los saldos protegidos y aplica el [plan de cada personaje](../apps/api/src/modules/progression/characters.ts). PostgreSQL conserva `experience`, `level` y `max_hp` en `characters`. El progreso y las capacidades se calculan al consultarlos. Se conservan las tres migraciones existentes y la restricción de niveles 1–20.
+NestJS valida propiedad y estado, obtiene los saldos protegidos y aplica el [plan de cada personaje](../apps/api/src/modules/progression/characters.ts). PostgreSQL conserva `experience`, `level` y `max_hp` en `characters`. El progreso y las capacidades se calculan al consultarlos. C1 añade la cuarta migración y mantiene la restricción de niveles 1–20.
 
 La XP y el oro admiten enteros entre 0 y 2 147 483 647 (`INTEGER`). Constitución y HP máximos admiten 1–32 767 (`SMALLINT` positivo). Se validan operandos y resultados antes de persistirlos. Un `ProgressionError` distingue el estado incoherente (`PROGRESSION_STATE_INCONSISTENT`), la clase o el nivel superior sin implementar (`UNSUPPORTED_PROGRESSION_CLASS`, `UNSUPPORTED_PROGRESSION_LEVEL`) y el desbordamiento (`PROGRESSION_VALUE_OVERFLOW`). La API traduce los errores internos de progresión a 500 controlado. Una incoherencia requiere diagnóstico y revisión de los datos.
 
@@ -153,13 +155,13 @@ Por ejemplo, Aldren puede tener ahora 14 HP máximos y tres espacios en `/party`
 
 ## Regularización y despliegue local
 
-Los comandos de [progresión](../apps/api/prisma/progression.ts) se ejecutan desde la raíz con PostgreSQL local y `NODE_ENV=development`. Compilan el motor y generan el cliente Prisma. El arranque, el seed, las consultas HTTP y la generación del cliente dejan las mejoras pendientes intactas.
+Los comandos de [progresión](../apps/api/prisma/progression.ts) se ejecutan desde la raíz con PostgreSQL local y `NODE_ENV=development`. Compilan el motor y generan el cliente Prisma. El arranque, el seed, las consultas HTTP y la generación del cliente dejan las mejoras pendientes intactas. En C1 la selección inicial exige `campaign_run_id IS NULL`. La regularización vuelve a comprobar ese ámbito al bloquear y releer el grupo. La actualización comprueba también dueño, grupo y ordinal nulo. Una ficha de campaña queda excluida aunque su cuenta tenga fichas clásicas pendientes.
 
 ### 1. Preparar una copia y comprobar el destino
 
-1. Crea un respaldo privado fuera del repositorio con `pg_dump -Fc`. Verifica el archivo con `pg_restore --list`, restaura en una base temporal independiente y contrasta claves, recuentos, saldos y huellas de las seis tablas. Consulta la [guía de persistencia](database.md).
-2. Usa el entorno `POSTGRES_*` del proceso para seleccionar la copia. Las variables del proceso prevalecen sobre el `.env` raíz. Verifica servidor, puerto, usuario y base efectivos. Ejecuta `npm run db:check`, `npm run db:migrate:status` y `npm run db:migrate:diff`. El hito 7C no requiere migración ni seed sobre una partida existente.
-3. Ejecuta `npm run progression:check`. La [inspección](../apps/api/src/modules/progression/reconciliation.ts) usa una transacción de solo lectura y muestra un resumen y una línea JSON por personaje, incluidas las reservas. Revisa `database`, `partyId`, `id`, `level`, `experience`, `targetLevel`, `maxHp`, `deltaMaxHp` y `status`.
+1. Parte de una base con el esquema de C1. Si conserva las tres migraciones de 7C, consulta primero la [guía de actualización](campaign-runs.md#protección-de-datos-y-huellas-sha-256). Antes de regularizar una base ya migrada, crea un respaldo privado fuera del repositorio con `pg_dump -Fc`. Verifica el archivo con `pg_restore --list`, restaura en una base temporal independiente y contrasta claves, recuentos, saldos y huellas de las siete tablas.
+2. Usa el entorno `POSTGRES_*` del proceso para seleccionar la copia. Las variables del proceso prevalecen sobre el `.env` raíz. Verifica servidor, puerto, usuario y base efectivos. Ejecuta `npm run db:check`, `npm run db:migrate:status` y `npm run db:migrate:diff`. La regularización es independiente del seed y de las migraciones.
+3. Ejecuta `npm run progression:check`. La [inspección](../apps/api/src/modules/progression/reconciliation.ts) usa una transacción de solo lectura y muestra un resumen con `"scope": "classic"` y una línea JSON por personaje clásico, incluidas las reservas. Revisa `database`, `partyId`, `id`, `level`, `experience`, `targetLevel`, `maxHp`, `deltaMaxHp` y `status`.
 
 | Estado         | Interpretación                                                                 |
 | -------------- | ------------------------------------------------------------------------------ |
@@ -173,10 +175,10 @@ Los comandos de [progresión](../apps/api/prisma/progression.ts) se ejecutan des
 
 La confirmación `PROGRESSION_CONFIRM_DATABASE` se lee del entorno del proceso antes de cargar el `.env` raíz. Debe coincidir exactamente con `current_database()`. Se contrasta al iniciar la operación y dentro de cada transacción de escritura. Si falta o no coincide, se rechaza la operación. La coincidencia del nombre no sustituye la comprobación previa del servidor.
 
-Este ejemplo de PowerShell supone que `rpg_7c_copia` es la copia local ya restaurada y verificada. Ajusta ambos nombres al destino comprobado. Usa una terminal dedicada.
+Este ejemplo de PowerShell supone que `rpg_c1_copia` es la copia local ya restaurada y verificada. Ajusta ambos nombres al destino comprobado. Usa una terminal dedicada.
 
 ```powershell
-$env:POSTGRES_DB = 'rpg_7c_copia'
+$env:POSTGRES_DB = 'rpg_c1_copia'
 npm run progression:check
 if ($LASTEXITCODE -ne 0) { throw 'Revisa el diagnóstico antes de continuar.' }
 ```
@@ -184,7 +186,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Revisa el diagnóstico antes de continuar.' }
 Después de revisar los resultados, aplica la regularización y repítela para verificar que la segunda ejecución informa `updated: 0`.
 
 ```powershell
-$env:PROGRESSION_CONFIRM_DATABASE = 'rpg_7c_copia'
+$env:PROGRESSION_CONFIRM_DATABASE = 'rpg_c1_copia'
 try {
   npm run progression:reconcile
   if ($LASTEXITCODE -ne 0) { throw 'Revisa los grupos ya confirmados.' }

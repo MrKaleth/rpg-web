@@ -21,6 +21,7 @@ import {
 } from './reward.fixture.js';
 import {
   attack,
+  classicOwner,
   db,
   failEncounterInsert,
   failRunClosure,
@@ -186,7 +187,7 @@ async function reconcileDuringAdventure(
       p3: { level: 1, maxHp: 8, currentHp: 0, resources: { spell_slot_1: { current: 0, max: 2 } } },
     },
   });
-  const report = await checkProgression(db, partyId);
+  const report = await checkProgression(db, classicOwner);
   expect(report.characters).toHaveLength(3);
   expect(report.characters.map((hero) => hero.status)).toEqual(['PENDING', 'PENDING', 'PENDING']);
   await expectNoReward(original);
@@ -195,7 +196,10 @@ async function reconcileDuringAdventure(
     { database: string }[]
   >`SELECT current_database() AS database`;
   expect(report.database).toBe(database);
-  expect(await reconcileParty(db, partyId, database)).toMatchObject({ updated: 3, skipped: 0 });
+  expect(await reconcileParty(db, classicOwner, database)).toMatchObject({
+    updated: 3,
+    skipped: 0,
+  });
   const current = await persistentParty();
   expect(current).toEqual(promoted(original));
   await http.get(runUrl).expect(200, run);

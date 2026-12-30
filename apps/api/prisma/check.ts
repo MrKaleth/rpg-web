@@ -1,7 +1,7 @@
 import { loadRootEnv } from '../src/database/database-config.js';
 import { createPrismaClient } from '../src/database/prisma-client.js';
 import type { Prisma } from '../src/generated/prisma/client.js';
-import { devCharacters, devParty, devUser } from './development-data.js';
+import { devCharacters, devUser } from './development-data.js';
 
 class CheckError extends Error {}
 
@@ -26,15 +26,22 @@ async function checkDatabase(tx: Prisma.TransactionClient): Promise<void> {
     characters: await tx.character.count(),
     adventure_runs: await tx.adventureRun.count(),
     combats: await tx.combat.count(),
+    adventure_rewards: await tx.adventureReward.count(),
+    campaign_runs: await tx.campaignRun.count(),
   };
   console.table(counts);
 
   const users = await tx.user.findMany({
     where: { OR: [{ id: devUser.id }, { username: devUser.username }] },
   });
-  const party = await tx.party.findUnique({ where: { id: devParty.id } });
+  const party = await tx.party.findFirst({
+    where: { userId: devUser.id, campaignRunId: null },
+  });
   const characters = await tx.character.findMany({
-    where: { id: { in: devCharacters.map(({ id }) => id) } },
+    where: {
+      id: { in: devCharacters.map(({ id }) => id) },
+      party: { userId: devUser.id, campaignRunId: null },
+    },
     orderBy: { partySlot: 'asc' },
   });
   if (users.length === 0 && !party && characters.length === 0) {
@@ -51,7 +58,7 @@ async function checkDatabase(tx: Prisma.TransactionClient): Promise<void> {
   }
   if (
     characters.length !== devCharacters.length ||
-    characters.some((c) => c.partyId !== party.id)
+    characters.some((c) => c.partyId !== party.id || c.protagonistOrdinal !== null)
   ) {
     throw new CheckError('Faltan personajes iniciales o pertenecen a otro grupo.');
   }
@@ -76,7 +83,7 @@ try {
   console.error(
     error instanceof CheckError
       ? error.message
-      : 'Comprueba la conexión y las cinco tablas de dominio con db:migrate:status.',
+      : 'Comprueba la conexión y las siete tablas de dominio con db:migrate:status.',
   );
   process.exitCode = 1;
 } finally {
