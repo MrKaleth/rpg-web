@@ -2,9 +2,9 @@
 
 RPG web de gestión de grupo y combate PvE por turnos inspirado en el SRD 5.2.1 de D&D 2024. El proyecto sirve para aprender arquitectura full-stack con Angular y NestJS y construir un juego de portfolio ampliable.
 
-**C1 · Partidas de campaña.** En [Campañas](http://localhost:4200/campaigns) puedes crear varias partidas de **La última campanada**. Elige nombre y clase para guardar el primer protagonista y consultar su ficha. Cada partida tiene su propio grupo y una URL para volver a abrirla. La interfaz narrativa queda para C2.3. Consulta la [guía de campañas](docs/campaign-runs.md).
+**C2.3 · La última campanada.** Abre [Campañas](http://localhost:4200/campaigns) y crea una partida `last-bell@1.1.0` para jugar **La crecida**. Cada partida guarda su grupo y su crónica. Tras cinco elecciones llegarás al refugio. Es el final del tramo publicado y la partida sigue activa, sin opciones hasta la continuación. Las partidas `1.0.0` se conservan en modo de lectura.
 
-**C2.2 · Narrativa en la API.** La creación ofrece `last-bell@1.1.0`. La API guarda cada decisión del [grafo de La crecida](docs/narrative-graph.md) y devuelve su recibo. Las partidas `1.0.0` conservan su edición y muestran `narrative: null`. Consulta las [instrucciones de ensayo y verificación](docs/narrative-persistence.md).
+Consulta la [interfaz narrativa](docs/narrative-ui.md), el [grafo del piloto](docs/narrative-graph.md), la [persistencia de decisiones](docs/narrative-persistence.md) y el [procedimiento para ensayar y desplegar C2](docs/c2-deployment.md). La [guía de C1](docs/campaign-runs.md) describe la edición histórica.
 
 **Modo clásico · Hitos 5 a 7C.** Abre [Mi grupo](http://localhost:4200/party) y entra en [Aventuras](http://localhost:4200/adventures). Elige un entrenamiento o **La guarida de los goblins**. NestJS coordina el [motor](docs/combat-engine.md) y guarda cada decisión en PostgreSQL. La [guía de aventuras](docs/adventure-flow.md) explica el recorrido, los estados y las pruebas.
 
@@ -12,11 +12,11 @@ La pantalla [Mi grupo](http://localhost:4200/party) muestra el oro, los personaj
 
 ## Inicio rápido
 
-> **Conserva `rpg_web` en su versión actual.** La quinta migración se ensaya exclusivamente en bases desechables. Usa una base temporal independiente para probar esta rama, incluida la API. El procedimiento histórico de C1 solo cubre las cuatro primeras migraciones.
+> **Conserva `rpg_web` en su versión actual.** La quinta migración se ensaya exclusivamente en bases desechables. Usa una base temporal independiente para probar esta rama, incluida la API. Antes del despliegue autorizado, sigue el [ensayo de restauración y verificación](docs/c2-deployment.md). La API de esta rama necesita las cinco migraciones. Si la base sigue en C1, detente antes del arranque.
 
 Ejecuta los comandos desde la raíz del repositorio. Necesitas Node.js 24 LTS (desde 24.15.0), npm 11 y PostgreSQL 17 nativo o mediante Docker Compose. Las CLI de Angular, NestJS y Prisma se instalan con el proyecto.
 
-Selecciona la versión de [`.nvmrc`](.nvmrc) con `fnm use 24.24.0` o `nvm use 24.24.0`. Comprueba qué ejecutables utiliza la terminal e instala las dependencias de los tres workspaces.
+Selecciona la versión de [`.nvmrc`](.nvmrc) con `fnm use 24.24.0` o `nvm use 24.24.0`. Comprueba qué ejecutables utiliza la terminal e instala las dependencias de los tres workspaces. Si el directorio está sincronizado con OneDrive, realiza la instalación en una copia limpia y aislada fuera de la sincronización.
 
 ```sh
 node --version
@@ -26,14 +26,20 @@ npm ci
 
 Crea la configuración local una sola vez. En PowerShell ejecuta `if (!(Test-Path .env)) { Copy-Item .env.example .env }`. En Linux o macOS usa `test -f .env || cp .env.example .env`. Rellena `POSTGRES_PASSWORD` en la copia y conserva tus valores si ya tenías un `.env`.
 
-Selecciona una base nueva para C2.2 en cada terminal que vaya a conectar con PostgreSQL. El ejemplo usa `$env:POSTGRES_DB = 'rpg_c22_local'` en PowerShell o `export POSTGRES_DB=rpg_c22_local` en Linux y macOS. Elige un nombre libre y mantenlo también en los comandos de preparación. Prepara [PostgreSQL nativo o Compose](#preparar-postgresql) y confirma servidor, puerto, usuario y base efectivos. Solo para inicializar esa base nueva ejecuta lo siguiente.
+Selecciona una base nueva para C2.3 en cada terminal que vaya a conectar con PostgreSQL. El ejemplo usa `$env:POSTGRES_DB = 'rpg_c23_local'` en PowerShell o `export POSTGRES_DB=rpg_c23_local` en Linux y macOS. Elige un nombre libre y mantenlo también en los comandos de preparación. Prepara [PostgreSQL nativo o Compose](#preparar-postgresql) y confirma servidor, puerto, usuario y base efectivos. Solo para inicializar esa base nueva ejecuta lo siguiente.
 
 ```sh
 npm run db:generate
 npm run db:migrate:deploy
 npm run db:migrate:status
+npm run db:migrate:diff
 npm run db:seed
 npm run db:check
+```
+
+Comprueba que cada comando ha terminado con código 0, que las cinco migraciones están aplicadas y que Prisma no detecta diferencias. `db:check` da siete recuentos del seed clásico. Para verificar las ocho tablas, incluidas las decisiones, usa [`campaign-integrity.ts full`](docs/narrative-persistence.md). Mantén las variables del destino temporal en esta misma terminal para arrancar la aplicación.
+
+```sh
 npm run dev
 ```
 
@@ -47,13 +53,13 @@ Pulsa **Ver mi grupo** o abre [`/party`](http://localhost:4200/party) directamen
 
 ```powershell
 createuser -h 127.0.0.1 -p 5432 -U postgres --createdb --pwprompt rpg_local
-createdb -h 127.0.0.1 -p 5432 -U postgres --owner=rpg_local rpg_c22_local
+createdb -h 127.0.0.1 -p 5432 -U postgres --owner=rpg_local rpg_c23_local
 ```
 
 Verifica la identidad antes de migrar. Ajusta los parámetros si cambiaste los valores de ejemplo.
 
 ```powershell
-psql -X -h 127.0.0.1 -p 5432 -U rpg_local -d rpg_c22_local -W -c "SELECT inet_server_addr(), inet_server_port(), current_database(), current_user, version()"
+psql -X -h 127.0.0.1 -p 5432 -U rpg_local -d rpg_c23_local -W -c "SELECT inet_server_addr(), inet_server_port(), current_database(), current_user, version()"
 ```
 
 **Alternativa con Docker Compose.** Con Docker y Compose con soporte para `up --wait`, sigue las [comprobaciones del contenedor](docs/postgresql.md). Si el servidor nativo ya usa el puerto 5432, elige otro `POSTGRES_PORT` en la terminal antes de arrancar Compose.
@@ -129,6 +135,10 @@ El proxy de desarrollo se ejecuta en Node y usa únicamente `API_PORT` para cons
 En [Nueva partida](http://localhost:4200/campaigns/new), introduce un nombre de 2 a 24 puntos de código y elige guerrero, clérigo o mago. Comprueba los atributos y pulsa **Crear partida**. F5 vuelve a consultar el detalle por ID. Vuelve a [Campañas](http://localhost:4200/campaigns) para abrir otra partida guardada.
 
 Si se pierde la respuesta, consulta primero tus partidas. **Reintentar solicitud pendiente** recupera la misma creación incluso si el servidor ya la confirmó. **Descartar y empezar una nueva** elimina la solicitud de la pestaña. Crear de nuevo con esos mismos datos puede guardar una segunda partida. Lee el [ciclo de la solicitud](docs/campaign-runs.md#angular-y-recuperación).
+
+En `/campaigns/:campaignRunId`, lee la escena, elige una opción y consulta la crónica. La API confirma la elección y Angular carga el detalle actualizado. Si aparece una decisión pendiente, **Actualizar partida** solo consulta el estado. **Reintentar la decisión pendiente** vuelve a enviar la elección original. Descartar el seguimiento no deshace una decisión ya guardada.
+
+Para comprobar la interfaz, ejecuta `npm test -w @rpg/web -- --include="src/app/features/campaigns/**/*.spec.ts"` y después `npm test -w @rpg/web`. La [guía de verificación](docs/narrative-ui.md) explica cómo comparar las rutas de rescate y alarma, recargar y recuperar una decisión con el navegador.
 
 ## Consulta del grupo
 

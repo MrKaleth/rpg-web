@@ -2,11 +2,10 @@ import { computed, DestroyRef, inject, Injectable, signal } from '@angular/core'
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
 import { fromEvent, take, type Subscription } from 'rxjs';
-import { classifyError, uncertain, type RequestError } from '../../../shared/http/request-error';
 import { CampaignApiService } from '../data-access/campaign-api.service';
 import type { Campaign, ClassId } from '../models/campaign.model';
 import { normalizeProtagonistName } from '../models/protagonist-name';
-import { readError } from './campaign-read-error';
+import { campaignError, readError } from './campaign-read-error';
 import {
   pendingCreation,
   readPending,
@@ -20,19 +19,21 @@ type CreationState =
   | { phase: 'uncertain' | 'error'; error: string }
   | { phase: 'confirmed'; id: string; error?: string };
 
-function rejection({ status, code }: RequestError): string {
-  switch (status) {
-    case 403:
-      return 'El acceso de desarrollo está deshabilitado.';
-    case 404:
-      return code === 'DEV_USER_NOT_FOUND'
-        ? 'No se encontró la cuenta de desarrollo.'
-        : 'La campaña ya no está disponible. Vuelve a consultar las campañas.';
-    case 409:
-      return code === 'IDEMPOTENCY_KEY_REUSED'
-        ? 'Esta solicitud ya se utilizó con otros datos. Consulta tus partidas antes de continuar.'
-        : 'La campaña ha cambiado. Revisa la versión disponible antes de crear tu partida.';
-    case 422:
+function denied(code: string | undefined): boolean {
+  return code === 'DEV_ACCESS_DISABLED' || code === 'DEV_USER_NOT_FOUND';
+}
+
+function rejection(code: string): string {
+  switch (code) {
+    case 'INVALID_IDEMPOTENCY_KEY':
+      return 'No se pudo identificar la solicitud. Consulta tus partidas antes de continuar.';
+    case 'CAMPAIGN_NOT_FOUND':
+      return 'La campaña ya no está disponible. Revisa las campañas.';
+    case 'IDEMPOTENCY_KEY_REUSED':
+      return 'Esta solicitud ya se utilizó con otros datos. Consulta tus partidas antes de continuar.';
+    case 'CAMPAIGN_CONTENT_CHANGED':
+      return 'La campaña ha cambiado. Revisa la versión disponible antes de crear tu partida.';
+    case 'CLASS_NOT_AVAILABLE':
       return 'Esa clase ya no está disponible en esta campaña. Elige otra clase.';
     default:
       return 'La solicitud no es válida. Revisa el nombre y la clase.';
@@ -50,6 +51,7 @@ export class CampaignCreationStore {
     classId: null,
   });
   private pending: PendingCreation | null = null;
+  private accessBlocked = false;
   private catalogRequest?: Subscription;
   private submission?: Subscription;
 
@@ -88,6 +90,10 @@ export class CampaignCreationStore {
   private restore(): void {
     this.submission?.unsubscribe();
     this.catalogRequest?.unsubscribe();
+    if (this.accessBlocked || this.restoreDraft()) this.reloadCatalog();
+  }
+
+  private restoreDraft(): boolean {
     const saved = readPending();
     if (saved === 'unavailable') this.storageWarning.set(true);
     if (saved === 'corrupt') {
@@ -96,7 +102,7 @@ export class CampaignCreationStore {
       this.loading.set(false);
       this.campaign.set(null);
       this.catalogError.set('El borrador estaba dañado. Vuelve a cargar las campañas.');
-      return;
+      return false;
     }
     // Si la pestaña no pudo escribir el borrador, conservar su copia en memoria al volver.
     if (saved !== 'unavailable' && (saved || !this.storageWarning())) this.pending = saved;
@@ -106,7 +112,17 @@ export class CampaignCreationStore {
     } else {
       this.state.set({ phase: 'editing' });
     }
-    this.reloadCatalog();
+    return true;
+  }
+
+  private blockAccess(message: string): void {
+    this.submission?.unsubscribe();
+    this.catalogRequest?.unsubscribe();
+    this.accessBlocked = true;
+    this.loading.set(false);
+    this.campaign.set(null);
+    this.catalogError.set(message);
+    this.state.set({ phase: 'error', error: message });
   }
 
   reloadCatalog(): void {
@@ -120,6 +136,10 @@ export class CampaignCreationStore {
       .subscribe({
         next: (catalog) => {
           this.loading.set(false);
+          if (this.accessBlocked) {
+            this.accessBlocked = false;
+            if (!this.restoreDraft()) return;
+          }
           const campaign = catalog[0];
           if (!campaign?.classes.length) {
             this.catalogError.set('No hay campañas disponibles para crear una partida.');
@@ -130,8 +150,10 @@ export class CampaignCreationStore {
             this.form.update((form) => ({ ...form, classId: campaign.classes[0].classId }));
         },
         error: (error: unknown) => {
+          const message = readError(error, 'catalog').message;
+          if (denied(campaignError(error, 'catalog')?.code)) return this.blockAccess(message);
           this.loading.set(false);
-          this.catalogError.set(readError(error).message);
+          this.catalogError.set(message);
         },
       });
   }
@@ -152,7 +174,8 @@ export class CampaignCreationStore {
   }
 
   private edit(): boolean {
-    if (this.phase() === 'sending' || this.phase() === 'confirmed') return false;
+    if (this.accessBlocked || this.phase() === 'sending' || this.phase() === 'confirmed')
+      return false;
     if (this.pending) {
       if (!this.clear(this.pending)) return false;
       this.discarded.set(true);
@@ -166,7 +189,7 @@ export class CampaignCreationStore {
   }
 
   cancel(): void {
-    if (this.confirmedId()) return;
+    if (this.accessBlocked || this.confirmedId()) return;
     if (this.pending) {
       this.submission?.unsubscribe();
       if (!this.clear(this.pending)) return;
@@ -205,6 +228,7 @@ export class CampaignCreationStore {
   }
 
   private send(intent: PendingCreation): void {
+    const retry = this.pending === intent;
     this.state.set({ phase: 'sending' });
     const saved = savePending(intent);
     if (saved === 'changed') return this.restore();
@@ -220,17 +244,30 @@ export class CampaignCreationStore {
         },
         error: (error: unknown) => {
           if (this.pending !== intent) return;
-          const failure = classifyError(error);
-          if (uncertain(failure)) {
+          const failure = campaignError(error, 'create');
+          if (!failure || failure.status >= 500) {
             this.state.set({
               phase: 'uncertain',
               error: 'Se perdió la confirmación. La partida podría estar guardada.',
             });
             return;
           }
+          const { code } = failure;
+          if (denied(code)) {
+            this.blockAccess(readError(error, 'create').message);
+            // La identidad se valida antes del replay. La denegación solo acredita este envío.
+            if (!retry) this.clear(intent);
+            return;
+          }
           if (!this.clear(intent)) return;
-          this.state.set({ phase: 'error', error: rejection(failure) });
-          if (failure.code === 'CAMPAIGN_CONTENT_CHANGED') this.reloadCatalog();
+          this.state.set({ phase: 'error', error: rejection(code) });
+          if (
+            code === 'CLASS_NOT_AVAILABLE' ||
+            code === 'CAMPAIGN_NOT_FOUND' ||
+            code === 'CAMPAIGN_CONTENT_CHANGED' ||
+            code === 'IDEMPOTENCY_KEY_REUSED'
+          )
+            this.reloadCatalog();
         },
       });
   }
@@ -252,7 +289,8 @@ export class CampaignCreationStore {
     if (this.pending !== expected) return false;
     const result = removePending(expected);
     if (result === 'changed') {
-      this.restore();
+      this.pending = null;
+      if (!this.accessBlocked) this.restore();
       return false;
     }
     if (result === 'unavailable') this.storageWarning.set(true);

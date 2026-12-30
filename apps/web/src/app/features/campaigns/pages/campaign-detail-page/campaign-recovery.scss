@@ -1,0 +1,92 @@
+.recovery {
+  margin-block: 1.6rem;
+  padding: clamp(1rem, 3vw, 1.5rem);
+  border-left: 3px solid var(--gold);
+  background: #202835;
+  color: #f1e7d6;
+}
+
+h2 {
+  margin: 0;
+  color: var(--gold);
+  font: normal 1.5rem/1.2 var(--title);
+}
+
+p {
+  margin: 0.7rem 0 1rem;
+  line-height: 1.6;
+}
+
+#question {
+  font-weight: 600;
+}
+
+div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+button {
+  background: var(--panel);
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  min-height: 2.75rem;
+  border: 1px solid #8797af;
+  border-radius: 0.35rem;
+  padding: 0.6rem 0.9rem;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+button:hover:not([aria-disabled='true']) {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+
+:focus-visible {
+  outline: 3px solid #fff1ab;
+  outline-offset: 3px;
+}
+
+.resolve {
+  background: #e6c48a;
+  border-color: var(--gold);
+  color: #271b10;
+
+  &:hover:not([aria-disabled='true']) {
+    background: #ffe6b3;
+    color: #271b10;
+  }
+}
+
+button[aria-disabled='true'] {
+  color: #bdc9db;
+  background: #121926;
+  border-color: #667389;
+  cursor: default;
+}
+
+.discard {
+  width: 100%;
+  border-color: transparent;
+  background: none;
+  padding-inline: 0;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 0.25rem;
+  font-size: 0.94rem;
+  font-weight: 500;
+}
+
+.remove {
+  border-color: #efb49d;
+  color: #efb49d;
+}
+
+@media (max-width: 40rem) {
+  button {
+    width: 100%;
+  }
+}

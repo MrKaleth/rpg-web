@@ -1,0 +1,99 @@
+@let kind = store.recovery();
+@let view = store.recoveryView();
+<section class="recovery" aria-labelledby="recovery-title">
+  @switch (view) {
+    @case ('cleanup') {
+      <h2 id="recovery-title" tabindex="-1">Solicitud resuelta</h2>
+      <p>{{ store.notice() }}</p>
+    }
+    @case ('unavailable') {
+      <h2 id="recovery-title" tabindex="-1">Almacenamiento bloqueado</h2>
+      <p>
+        Permite que el navegador guarde datos en esta pestaña y actualiza la partida antes de
+        elegir.
+      </p>
+    }
+    @case ('corrupt') {
+      <h2 id="recovery-title" tabindex="-1">No se puede leer la decisión pendiente</h2>
+      <p>
+        El registro de esta pestaña no es válido. Puedes descartarlo y consultar la partida
+        guardada.
+      </p>
+    }
+    @case ('pending') {
+      <h2 id="recovery-title" tabindex="-1">Queda una decisión por confirmar</h2>
+      @if (store.canReplay()) {
+        <p>
+          Puede que ya se haya guardado. Al reintentar, se aplicará si aún está pendiente y la
+          partida sigue en el mismo punto.
+        </p>
+      } @else {
+        <p>La solicitud sigue en esta pestaña. No se volverá a enviar automáticamente.</p>
+      }
+    }
+    @case ('refreshing') {
+      <h2 id="recovery-title" tabindex="-1">Queda una decisión por confirmar</h2>
+      <p>Estamos consultando la partida. Esta consulta no reenvía ni confirma la decisión.</p>
+    }
+    @case ('replaying')
+    @case ('saved')
+    @case ('rejected') {
+      <h2 id="recovery-title" tabindex="-1">{{ store.statusMessage() }}</h2>
+      <p>Espera a que termine la comprobación antes de volver a elegir.</p>
+    }
+    @case (null) {}
+    @default never;
+  }
+  @if (confirming()) {
+    <p id="question">
+      La solicitud anterior aún podría guardarse. ¿Dejar de seguirla en esta pestaña?
+    </p>
+    <div role="group" aria-labelledby="question">
+      <button #keep type="button" (click)="confirm(false)">Seguir pendiente</button>
+      <button type="button" class="remove" (click)="remove($event)">Descartar y actualizar</button>
+    </div>
+  } @else {
+    <div>
+      @if (store.canReplay() || retainReplay() || (kind === 'pending' && busy())) {
+        <button
+          type="button"
+          #replayButton
+          class="resolve"
+          [attr.aria-disabled]="!store.canReplay()"
+          (click)="replay($event, replayButton)"
+        >
+          Reintentar la decisión pendiente
+        </button>
+      } @else if (kind === 'cleanup') {
+        <button
+          type="button"
+          class="resolve"
+          [attr.aria-disabled]="busy()"
+          (click)="!busy() && store.retryCleanup()"
+        >
+          Reintentar limpieza
+        </button>
+      }
+      @if (store.canRefresh() || busy()) {
+        <button
+          type="button"
+          [attr.aria-disabled]="!store.canRefresh()"
+          (click)="store.canRefresh() && store.refresh()"
+        >
+          Actualizar partida
+        </button>
+      }
+      @if (kind === 'pending' || kind === 'corrupt' || retainReplay()) {
+        <button
+          #discard
+          type="button"
+          class="discard"
+          [attr.aria-disabled]="busy()"
+          (click)="confirm(true)"
+        >
+          Descartar el seguimiento y actualizar
+        </button>
+      }
+    </div>
+  }
+</section>

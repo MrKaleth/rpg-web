@@ -46,6 +46,7 @@ describe('CampaignCreationPage', () => {
     const { fixture, page, input, setName, form } = render();
     expect(input.value).toBe('');
     expect(page.textContent).toContain(campaignFixture.title);
+    expect(page.textContent).toContain('Cada elección se guardará automáticamente');
     const radios = page.querySelectorAll<HTMLInputElement>('input[type=radio]');
     expect(radios).toHaveLength(3);
     expect(radios[0].checked).toBe(true);
@@ -95,8 +96,39 @@ describe('CampaignCreationPage', () => {
     const second = http.expectOne(runs);
     expect(second.request.body).toEqual(request.request.body);
     expect(second.request.headers.get('Idempotency-Key') === key).toBe(action === 'retry');
-    second.flush({}, { status: 422, statusText: 'Unavailable' });
+    second.flush(
+      { code: 'CLASS_NOT_AVAILABLE', message: 'Clase no disponible' },
+      { status: 422, statusText: 'Unavailable' },
+    );
+    http.expectOne('/api/campaigns').flush([campaignFixture]);
     expect(sessionStorage.getItem(pendingSlot)).toBeNull();
+  });
+
+  it.each([
+    [403, 'DEV_ACCESS_DISABLED'],
+    [404, 'DEV_USER_NOT_FOUND'],
+  ] as const)('hides the pending creation after a catalog denial with %i', (status, code) => {
+    const { fixture, form, setName } = render();
+    setName('Darío');
+    form.requestSubmit();
+    http.expectOne(runs).error(new ProgressEvent('error'));
+    fixture.destroy();
+    const saved = sessionStorage.getItem(pendingSlot);
+    const restored = TestBed.createComponent(CampaignCreationPage);
+    const page: HTMLElement = restored.nativeElement;
+    http
+      .expectOne('/api/campaigns')
+      .flush({ code, message: 'Hidden details' }, { status, statusText: 'Denied' });
+    restored.detectChanges();
+    expect(page.textContent).not.toContain('Darío');
+    expect(page.textContent).not.toContain('Hidden details');
+    expect(page.querySelector('.pending')).toBeNull();
+    expect(sessionStorage.getItem(pendingSlot)).toBe(saved);
+    page.querySelector('button')!.click();
+    http.expectOne('/api/campaigns').flush([campaignFixture]);
+    restored.detectChanges();
+    expect(page.querySelector('.pending')?.textContent).toContain('Darío');
+    http.expectNone(runs);
   });
 
   it('opens the confirmed URL and retries only its GET after an outage', async () => {
@@ -107,16 +139,23 @@ describe('CampaignCreationPage', () => {
     input.value = 'Dario';
     input.dispatchEvent(new Event('input'));
     harness.routeNativeElement!.querySelector('form')!.requestSubmit();
-    http
-      .expectOne({ method: 'POST', url: runs })
-      .flush(created, { status: 201, statusText: 'Created' });
+    http.expectOne({ method: 'POST', url: runs }).flush(created, {
+      status: 201,
+      statusText: 'Created',
+      headers: { Location: runs + '/' + created.campaignRunId },
+    });
     expect(sessionStorage.getItem(pendingSlot)).toBeNull();
     const url = runs + '/' + created.campaignRunId;
     await vi.waitFor(() =>
       expect(TestBed.inject(Router).url).toBe('/campaigns/' + created.campaignRunId),
     );
     harness.detectChanges();
-    http.expectOne({ method: 'GET', url }).flush({}, { status: 503, statusText: 'Unavailable' });
+    http
+      .expectOne({ method: 'GET', url })
+      .flush(
+        { code: 'DATABASE_UNAVAILABLE', message: 'Temporalmente no disponible' },
+        { status: 503, statusText: 'Unavailable' },
+      );
     harness.detectChanges();
     harness.routeNativeElement!.querySelector('button')!.click();
     http.expectOne({ method: 'GET', url }).flush(detailFixture);

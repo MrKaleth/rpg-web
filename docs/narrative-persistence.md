@@ -2,6 +2,8 @@
 
 El [diseño del piloto](narrative-graph.md) fija la historia y los contratos. La API publica `last-bell@1.1.0`. La versión `1.0.0` sigue disponible para abrir partidas y recuperar creaciones confirmadas. El piloto acaba en `refuge-secured`, con la partida activa en revisión 5 y sin más opciones.
 
+Para ensayar la transición y preparar el despliegue futuro, sigue el [procedimiento de C2](c2-deployment.md). `db:check` ofrece siete recuentos de diagnóstico del seed clásico. La verificación de las ocho tablas, incluida `campaign_decisions`, requiere `campaign-integrity.ts full`.
+
 ## Ensayo en una copia local
 
 Mantén la base habitual en C1. Define `NODE_ENV=development` y `POSTGRES_DB` en el proceso. Confirma la identidad real mediante `current_database()`, propietario y OID en `pg_database`, dirección y puerto del servidor, usuario y esquema. Una restauración y los datos de compatibilidad necesitan copias independientes. La instalación limpia y la integración usan otros destinos desechables.
@@ -39,4 +41,4 @@ El detalle lee la partida y los recibos ordenados en una transacción `Repeatabl
 
 El orden reservado es `Party → CampaignRun → AdventureRun → Combat → Characters`, con personajes por UUID ascendente. Aquí solo se bloquea explícitamente `CampaignRun`. El grupo y las fichas se leen sin bloqueo explícito. PostgreSQL coordina la FK y la unicidad. Una colisión en `campaign_decisions_user_request_key_key` obliga a terminar el rollback y comprobar propiedad y recibo en una nueva lectura. La PK y el índice de revisión quedan fuera de esa recuperación.
 
-Si se pierde la respuesta, repite la misma clave y el mismo cuerpo. Tanto la confirmación como su replay devuelven 200 y el mismo recibo. Consulta después el detalle actual, que puede haber avanzado. Un conflicto de revisión exige releer antes de elegir. El código de error identifica el caso y el mensaje es público. La interfaz de C2.3 deberá gestionar la intención pendiente y el mínimo de revisión por partida.
+Si se pierde la respuesta, repite la misma clave y el mismo cuerpo. Tanto la confirmación como su replay devuelven 200 y el mismo recibo. Consulta después el detalle actual, que puede haber avanzado. Un conflicto de revisión exige releer antes de elegir. El código de error identifica el caso y el mensaje es público. La [interfaz de C2.3](narrative-ui.md) conserva la intención en la pestaña y descarta las lecturas inferiores a la revisión ya confirmada.

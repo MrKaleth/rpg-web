@@ -1,5 +1,7 @@
 # C1 · Partidas de campaña
 
+> Documento histórico de C1. Para la quinta migración, sigue el [procedimiento de C2](c2-deployment.md). La [interfaz narrativa](narrative-ui.md) describe la edición jugable actual.
+
 En [Campañas](http://localhost:4200/campaigns) se puede crear y volver a abrir una partida de **La última campanada**. Al elegir nombre y clase, el servidor guarda la partida, el grupo y el protagonista en una sola operación. Ese es el primer autoguardado. C1 llega hasta la ficha inicial. La primera escena queda para C2.
 
 Una **definición** describe un guion versionado del catálogo. Una **partida** (`CampaignRun`) pertenece a una cuenta, tiene UUID propio y fija la definición, las reglas y el modo de progresión. Dos partidas pueden compartir el guion, el nombre y la clase y conservar grupos, fichas y progreso independientes. La URL del detalle identifica la partida abierta en cada pestaña. La cuenta carece de una selección global.

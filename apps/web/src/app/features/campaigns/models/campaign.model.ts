@@ -55,6 +55,7 @@ export interface CampaignSummary extends CampaignHeader {
 }
 
 export interface CampaignDetail extends CampaignHeader {
+  readonly narrative: Narrative | null;
   readonly rulesetVersion: string;
   readonly progressionMode: 'XP';
   readonly currentProtagonistId: string | null;
@@ -63,4 +64,67 @@ export interface CampaignDetail extends CampaignHeader {
     readonly name: string;
     readonly characters: readonly (Character & { readonly protagonistOrdinal: number | null })[];
   };
+}
+
+export interface NarrativeChoice {
+  readonly choiceId: string;
+  readonly label: string;
+  readonly enabled: boolean;
+  readonly blockedReason: string | null;
+}
+
+export interface Narrative {
+  readonly currentNodeId: string;
+  readonly kind: 'SCENE' | 'CHECKPOINT';
+  readonly title: string;
+  readonly paragraphs: readonly string[];
+  readonly choices: readonly NarrativeChoice[];
+  readonly recap: readonly { readonly versionAfter: number; readonly text: string }[];
+}
+
+export interface DecisionPayload {
+  readonly expectedVersion: number;
+  readonly choiceId: string;
+}
+
+export interface DecisionReceipt extends CreatedCampaign {
+  readonly decisionId: string;
+  readonly choiceId: string;
+  readonly versionBefore: number;
+  readonly versionAfter: number;
+  readonly committedAt: string;
+}
+
+export function isEditorialId(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length <= 64 &&
+    /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(value) &&
+    value !== 'constructor' &&
+    value !== 'prototype'
+  );
+}
+
+export function hasFields<K extends string>(
+  value: unknown,
+  ...keys: K[]
+): value is Record<K, unknown> {
+  return (
+    !!value &&
+    typeof value === 'object' &&
+    !Array.isArray(value) &&
+    Object.keys(value).length === keys.length &&
+    keys.every((key) => Object.hasOwn(value, key))
+  );
+}
+
+export function validDecisionPayload(value: unknown): value is DecisionPayload {
+  return (
+    hasFields(value, 'expectedVersion', 'choiceId') &&
+    typeof value.expectedVersion === 'number' &&
+    Number.isInteger(value.expectedVersion) &&
+    value.expectedVersion >= 0 &&
+    value.expectedVersion <= 2147483646 &&
+    isEditorialId(value.choiceId)
+  );
 }

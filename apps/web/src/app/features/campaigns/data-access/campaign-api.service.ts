@@ -1,89 +1,59 @@
 import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
-import { map, type Observable } from 'rxjs';
+import { map, throwError, timeout, type Observable } from 'rxjs';
 import { once } from '../../../shared/http/once';
 import { isUuid } from '../../../shared/uuid';
-import { validCharacter } from '../../party/data-access/party-api.service';
 import {
-  isClassId,
+  hasFields,
+  validDecisionPayload,
   type Campaign,
   type CampaignDetail,
   type CampaignSummary,
   type CreateCampaignRequest,
   type CreatedCampaign,
+  type DecisionPayload,
+  type DecisionReceipt,
 } from '../models/campaign.model';
+import {
+  CampaignContractError,
+  canonicalId,
+  validCatalog,
+  validDetail,
+  validList,
+  validReceipt,
+} from './campaign-response';
 
 const runs = '/api/campaign-runs';
-
-function validHeader(run: CampaignSummary | CampaignDetail): boolean {
-  return (
-    !!run &&
-    isUuid(run.campaignRunId) &&
-    !!run.title?.trim() &&
-    ['ACTIVE', 'SUCCESSION_PENDING', 'ENDED'].includes(run.status) &&
-    Number.isFinite(Date.parse(run.createdAt))
-  );
-}
-
-function validCampaign(campaign: Campaign): boolean {
-  return (
-    !!campaign?.campaignId &&
-    !!campaign.contentVersion &&
-    !!campaign.title &&
-    Array.isArray(campaign.classes) &&
-    campaign.classes.length > 0 &&
-    campaign.classes.every(
-      (c) => isClassId(c?.classId) && !!c.name && !!c.attributes && !!c.resourceLimits,
-    )
-  );
-}
+const requestTimeoutMs = 15000;
 
 @Injectable({ providedIn: 'root' })
 export class CampaignApiService {
   private readonly http = inject(HttpClient);
 
-  catalog(): Observable<readonly Campaign[]> {
+  private read<T>(url: string, valid: (body: T) => boolean): Observable<T> {
     return once(
-      this.http.get<Campaign[]>('/api/campaigns', { cache: 'no-store' }).pipe(
-        map((items) => {
-          if (!Array.isArray(items) || !items.every(validCampaign))
-            throw new Error('Invalid campaign catalog');
-          return items;
+      this.http.get<T>(url, { cache: 'no-store', observe: 'response' }).pipe(
+        timeout({ first: requestTimeoutMs }),
+        map(({ status, body }) => {
+          if (status !== 200 || body === null || !valid(body)) throw new CampaignContractError();
+          return body;
         }),
       ),
     );
+  }
+
+  catalog(): Observable<readonly Campaign[]> {
+    return this.read('/api/campaigns', validCatalog);
   }
 
   list(): Observable<readonly CampaignSummary[]> {
-    return once(
-      this.http.get<CampaignSummary[]>(runs, { cache: 'no-store' }).pipe(
-        map((items) => {
-          if (!Array.isArray(items) || !items.every(validHeader))
-            throw new Error('Invalid campaign list');
-          return items;
-        }),
-      ),
-    );
+    return this.read(runs, validList);
   }
 
   detail(id: string): Observable<CampaignDetail> {
-    return once(
-      this.http
-        .get<CampaignDetail>(runs + '/' + encodeURIComponent(id), { cache: 'no-store' })
-        .pipe(
-          map((run) => {
-            if (
-              !validHeader(run) ||
-              run.campaignRunId !== id.toLowerCase() ||
-              !Array.isArray(run.party?.characters) ||
-              !run.party.characters.every(validCharacter)
-            ) {
-              throw new Error('Invalid campaign detail');
-            }
-            return run;
-          }),
-        ),
-    );
+    const runId = id.toLowerCase();
+    if (!canonicalId(runId)) return throwError(() => new CampaignContractError());
+    return this.read<CampaignDetail>(runs + '/' + runId, (run) => validDetail(run, runId));
   }
 
   create(payload: CreateCampaignRequest, key: string): Observable<CreatedCampaign> {
@@ -92,13 +62,41 @@ export class CampaignApiService {
         .post<CreatedCampaign>(runs, payload, {
           headers: { 'Idempotency-Key': key },
           observe: 'response',
-          timeout: 15000,
+          timeout: requestTimeoutMs,
+        })
+        .pipe(
+          map(({ status, body, headers }) => {
+            if (
+              (status !== 201 && status !== 200) ||
+              !hasFields(body, 'campaignRunId') ||
+              !canonicalId(body.campaignRunId) ||
+              headers.get('Location') !== runs + '/' + body.campaignRunId
+            ) {
+              throw new CampaignContractError();
+            }
+            return body;
+          }),
+        ),
+    );
+  }
+
+  decide(id: string, payload: DecisionPayload, key: string): Observable<DecisionReceipt> {
+    const runId = id.toLowerCase();
+    if (!canonicalId(runId) || !validDecisionPayload(payload) || !isUuid(key)) {
+      return throwError(() => new CampaignContractError());
+    }
+    return once(
+      this.http
+        .post<DecisionReceipt>(runs + '/' + runId + '/decisions', payload, {
+          headers: { 'Idempotency-Key': key },
+          cache: 'no-store',
+          observe: 'response',
+          timeout: requestTimeoutMs,
         })
         .pipe(
           map(({ status, body }) => {
-            if ((status !== 201 && status !== 200) || !body || !isUuid(body.campaignRunId)) {
-              throw new Error('Unconfirmed campaign creation');
-            }
+            if (status !== 200 || !validReceipt(body, runId, payload))
+              throw new CampaignContractError();
             return body;
           }),
         ),

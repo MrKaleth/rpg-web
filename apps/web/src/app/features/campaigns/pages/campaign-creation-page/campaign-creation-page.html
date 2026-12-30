@@ -8,6 +8,7 @@
     <h1>{{ store.campaign()?.title ?? 'Crea tu protagonista' }}</h1>
     @if (store.campaign(); as campaign) {
       <p class="story">{{ campaign.description }}</p>
+      <p>Al crear la partida empezarás la historia. Cada elección se guardará automáticamente.</p>
       <p class="levels">
         Nivel inicial {{ campaign.initialLevel }} · Progresión por {{ campaign.progressionMode }} ·
         Nivel máximo {{ campaign.levelCap }}

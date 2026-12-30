@@ -10,7 +10,12 @@ import { provideRouter, Router } from '@angular/router';
 import { Subject } from 'rxjs';
 import { isUuid } from '../../../shared/uuid';
 import { CampaignApiService } from '../data-access/campaign-api.service';
-import { campaignFixture, detailFixture } from '../testing/campaign.fixture';
+import {
+  campaignFixture,
+  detailFixture,
+  historicalCampaignFixture,
+  historicalFixture,
+} from '../testing/campaign.fixture';
 import { CampaignCreationStore } from './campaign-creation.store';
 import { pendingSlot, readPending } from './pending-creation';
 
@@ -18,12 +23,22 @@ const catalog = '/api/campaigns';
 const runs = '/api/campaign-runs';
 const payload = {
   campaignId: 'last-bell',
-  contentVersion: '1.0.0',
+  contentVersion: '1.1.0',
   protagonist: { classId: 'wizard', name: 'María Sol' },
 };
 const { campaignRunId } = detailFixture;
+const location = (id: string) => ({ Location: runs + '/' + id });
+const codes: Record<number, string> = {
+  400: 'INVALID_REQUEST',
+  403: 'DEV_ACCESS_DISABLED',
+  404: 'CAMPAIGN_NOT_FOUND',
+  409: 'IDEMPOTENCY_KEY_REUSED',
+  422: 'CLASS_NOT_AVAILABLE',
+  500: 'CAMPAIGN_STATE_INCONSISTENT',
+  503: 'DATABASE_UNAVAILABLE',
+};
 const keyOf = (request: TestRequest) => request.request.headers.get('Idempotency-Key');
-const fail = (request: TestRequest, status: number, code = 'INVALID_REQUEST') =>
+const fail = (request: TestRequest, status: number, code = codes[status]) =>
   request.flush({ code, message: 'Hidden details' }, { status, statusText: 'Failure' });
 const restore = (persisted: boolean) =>
   window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted }));
@@ -55,17 +70,17 @@ describe('CampaignCreationStore', () => {
     store = page.get(CampaignCreationStore);
   }
 
-  function open() {
+  function open(definition = campaignFixture) {
     enter();
-    http.expectOne(catalog).flush([campaignFixture]);
+    http.expectOne(catalog).flush([definition]);
   }
 
   function post() {
     return http.expectOne({ method: 'POST', url: runs });
   }
 
-  function start() {
-    open();
+  function start(definition = campaignFixture) {
+    open(definition);
     store.setClass('wizard');
     store.setName('  Mari\u0301a   Sol ');
     store.submit();
@@ -160,7 +175,10 @@ describe('CampaignCreationStore', () => {
       pendingAtNavigation = readPending();
       return true;
     });
-    start().flush({ campaignRunId }, { status, statusText: 'Confirmed' });
+    start().flush(
+      { campaignRunId },
+      { status, statusText: 'Confirmed', headers: location(campaignRunId) },
+    );
     expect(pendingAtNavigation).toBeNull();
     expect(store.phase()).toBe('confirmed');
     expect(store.confirmedId()).toBe(campaignRunId);
@@ -176,7 +194,7 @@ describe('CampaignCreationStore', () => {
 
   it('keeps only the confirmed ID for reopening when navigation fails', async () => {
     vi.mocked(router.navigate).mockRejectedValueOnce(new Error('Navigation failed'));
-    start().flush({ campaignRunId });
+    start().flush({ campaignRunId }, { headers: location(campaignRunId) });
     await vi.waitFor(() => expect(store.error()).toBeTruthy());
     expect(store.confirmedId()).toBe(campaignRunId);
     expect(readPending()).toBeNull();
@@ -187,29 +205,153 @@ describe('CampaignCreationStore', () => {
 
   it.each([400, 403, 404, 409, 422])('clears a definitive rejection on %i', (status) => {
     const request = start();
-    fail(request, status, status === 409 ? 'IDEMPOTENCY_KEY_REUSED' : undefined);
+    fail(request, status);
     expect(store.phase()).toBe('error');
     expect(store.error()).toBeTruthy();
     expect(store.error()).not.toContain('Hidden details');
     expect(readPending()).toBeNull();
     store.retryPending();
     http.expectNone(runs);
+    if (status !== 400) {
+      store.submit();
+      http.expectNone(runs);
+      if (status === 403) {
+        expect(store.campaign()).toBeNull();
+        store.reloadCatalog();
+      }
+      http.expectOne(catalog).flush([campaignFixture]);
+    }
     store.submit();
     expect(keyOf(post())).not.toBe(keyOf(request));
   });
 
-  it('updates stale content only after a definitive conflict', () => {
+  it.each([
+    [400, 'INVALID_CAMPAIGN_RUN_ID'],
+    [404, 'CAMPAIGN_RUN_NOT_FOUND'],
+    [409, 'CAMPAIGN_VERSION_CONFLICT'],
+    [409, 'CAMPAIGN_NOT_ACTIVE'],
+    [409, 'NARRATIVE_NOT_AVAILABLE'],
+    [422, 'CHOICE_NOT_AVAILABLE'],
+  ] as const)('keeps the frozen creation on an unrelated %i %s', (status, code) => {
+    const request = start();
+    fail(request, status, code);
+    expect(store.phase()).toBe('uncertain');
+    expect(store.error()).not.toContain('Hidden details');
+    expect(readPending()).toStrictEqual({ version: 1, key: keyOf(request), payload });
+    store.submit();
+    http.expectNone(() => true);
+    store.retryPending();
+    const retry = post();
+    expect(keyOf(retry)).toBe(keyOf(request));
+    expect(retry.request.body).toBe(request.request.body);
+  });
+
+  it.each([
+    [403, 'DEV_ACCESS_DISABLED'],
+    [404, 'DEV_USER_NOT_FOUND'],
+  ] as const)('isolates an uncertain creation when replay loses access with %i', (status, code) => {
+    const first = start(historicalCampaignFixture);
+    first.error(new ProgressEvent('error'));
+    store.retryPending();
+    fail(post(), status, code);
+    expect(store.campaign()).toBeNull();
+    expect(store.catalogError()).toBeTruthy();
+    expect(readPending()).toStrictEqual({
+      version: 1,
+      key: keyOf(first),
+      payload: first.request.body,
+    });
+    store.retryPending();
+    store.submit();
+    http.expectNone(() => true);
+    store.reloadCatalog();
+    http.expectOne(catalog).flush([campaignFixture]);
+    http.expectNone(runs);
+    store.retryPending();
+    const replay = post();
+    expect(keyOf(replay)).toBe(keyOf(first));
+    expect(replay.request.body).toStrictEqual(first.request.body);
+  });
+
+  it('keeps a replacement isolated on an access refusal of the first creation', () => {
     const first = start();
-    fail(first, 409, 'CAMPAIGN_CONTENT_CHANGED');
+    const second = { version: 1, key: crypto.randomUUID(), payload };
+    sessionStorage.setItem(pendingSlot, JSON.stringify(second));
+    fail(first, 404, 'DEV_USER_NOT_FOUND');
+    expect(store.catalogError()).toBeTruthy();
+    store.retryPending();
+    http.expectNone(() => true);
+    expect(readPending()).toStrictEqual(second);
+    store.reloadCatalog();
+    http.expectOne(catalog).flush([campaignFixture]);
+    store.retryPending();
+    expect(keyOf(post())).toBe(second.key);
+  });
+
+  it('updates stale content only after a definitive conflict', () => {
+    const first = start(historicalCampaignFixture);
+    const key = keyOf(first);
+    page.destroy();
+    open();
+    store.retryPending();
+    const replay = post();
+    expect(keyOf(replay)).toBe(key);
+    expect(replay.request.body).toStrictEqual({ ...payload, contentVersion: '1.0.0' });
+    fail(replay, 409, 'CAMPAIGN_CONTENT_CHANGED');
     expect(readPending()).toBeNull();
     expect(store.phase()).toBe('error');
     store.submit();
     http.expectNone(runs);
-    http.expectOne(catalog).flush([{ ...campaignFixture, contentVersion: '1.1.0' }]);
+    http.expectOne(catalog).flush([campaignFixture]);
     store.submit();
     const second = post();
     expect(keyOf(second)).not.toBe(keyOf(first));
     expect(second.request.body).toEqual({ ...payload, contentVersion: '1.1.0' });
+  });
+
+  it('replays a confirmed historical creation without upgrading its frozen payload', () => {
+    const first = start(historicalCampaignFixture);
+    first.error(new ProgressEvent('error'));
+    page.destroy();
+    open();
+    expect(store.campaign()?.contentVersion).toBe('1.1.0');
+    expect(store.phase()).toBe('uncertain');
+    http.expectNone(runs);
+    store.retryPending();
+    const replay = post();
+    expect(keyOf(replay)).toBe(keyOf(first));
+    expect(replay.request.body).toStrictEqual({ ...payload, contentVersion: '1.0.0' });
+    const id = historicalFixture.campaignRunId;
+    replay.flush({ campaignRunId: id }, { status: 200, statusText: 'OK', headers: location(id) });
+    expect(readPending()).toBeNull();
+    expect(router.navigate).toHaveBeenCalledExactlyOnceWith(['/campaigns', id], {
+      replaceUrl: true,
+    });
+  });
+
+  it('offers the updated classes after a refusal and requires an explicit valid choice', () => {
+    fail(start(), 422);
+    http
+      .expectOne(catalog)
+      .flush([{ ...campaignFixture, classes: campaignFixture.classes.slice(0, 1) }]);
+    store.submit();
+    http.expectNone(runs);
+    store.setClass('fighter');
+    store.submit();
+    expect(post().request.body.protagonist.classId).toBe('fighter');
+  });
+
+  it('keeps the creation key for an unrecognized proxy error or missing Location', () => {
+    const first = start();
+    first.flush('<html>proxy</html>', { status: 404, statusText: 'Not found' });
+    expect(store.phase()).toBe('uncertain');
+    store.retryPending();
+    const retry = post();
+    expect(keyOf(retry)).toBe(keyOf(first));
+    retry.flush({ campaignRunId });
+    expect(store.phase()).toBe('uncertain');
+    expect(readPending()).toEqual({ version: 1, key: keyOf(first), payload });
+    expect(router.navigate).not.toHaveBeenCalled();
   });
 
   it.each([408, 500, 503])(
@@ -260,7 +402,7 @@ describe('CampaignCreationStore', () => {
     const retry = post();
     expect(keyOf(retry)).toBe(key);
     expect(retry.request.body).toEqual(payload);
-    retry.flush({ campaignRunId });
+    retry.flush({ campaignRunId }, { headers: location(campaignRunId) });
     expect(store.confirmedId()).toBe(campaignRunId);
   });
 
@@ -349,7 +491,7 @@ describe('CampaignCreationStore', () => {
     expect(store.error()).toBeNull();
     expect(router.navigate).not.toHaveBeenCalled();
     const nextId = crypto.randomUUID();
-    next.flush({ campaignRunId: nextId });
+    next.flush({ campaignRunId: nextId }, { headers: location(nextId) });
     expect(store.confirmedId()).toBe(nextId);
     expect(readPending()).toBeNull();
     expect(router.navigate).toHaveBeenCalledExactlyOnceWith(['/campaigns', nextId], {
@@ -380,7 +522,7 @@ describe('CampaignCreationStore', () => {
       payload: { ...payload, protagonist: { name: 'Lyra', classId: 'cleric' } },
     };
     sessionStorage.setItem(pendingSlot, JSON.stringify(next));
-    first.flush({ campaignRunId });
+    first.flush({ campaignRunId }, { headers: location(campaignRunId) });
     expect(router.navigate).not.toHaveBeenCalled();
     expect(readPending()).toEqual(next);
     expect(store.name()).toBe('Lyra');
@@ -438,7 +580,7 @@ describe('CampaignCreationStore', () => {
     const retry = post();
     expect(keyOf(retry)).toBe(key);
     expect(retry.request.body).toEqual(payload);
-    retry.flush({ campaignRunId });
+    retry.flush({ campaignRunId }, { headers: location(campaignRunId) });
     expect(store.confirmedId()).toBe(campaignRunId);
   });
 });

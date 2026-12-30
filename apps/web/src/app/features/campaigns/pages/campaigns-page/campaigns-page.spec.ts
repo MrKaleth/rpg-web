@@ -67,12 +67,13 @@ describe('CampaignsPage', () => {
     harness.detectChanges();
     const links = harness.routeNativeElement!.querySelectorAll<HTMLAnchorElement>('li a');
     expect(links).toHaveLength(2);
+    http.expectNone((req) => req.url.startsWith(runs + '/'));
     [summaryFixture, second].forEach((run, i) => {
       const row = links[i];
       expect(row.getAttribute('href')).toBe('/campaigns/' + run.campaignRunId);
       expect(row.querySelector('time')?.dateTime).toBe(run.createdAt);
       expect(row.textContent).toContain(run.campaignRunId.slice(-8).toUpperCase());
-      for (const text of ['Dario', 'Guerrero', 'Nivel 1', run.title]) {
+      for (const text of ['Dario', 'Guerrero', 'Nivel 1', run.title, 'Abrir partida']) {
         expect(row.textContent).toContain(text);
       }
     });
@@ -101,6 +102,27 @@ describe('CampaignsPage', () => {
     read().flush([]);
     harness.detectChanges();
     expect(harness.routeNativeElement?.textContent).not.toContain('Has descartado');
+  });
+
+  it.each([catalog, runs])('allows a fresh read on an unrelated POST error from %s', (url) => {
+    const fixture = TestBed.createComponent(CampaignsPage);
+    const page: HTMLElement = fixture.nativeElement;
+    const other = http.expectOne(url === catalog ? runs : catalog);
+    http
+      .expectOne(url)
+      .flush(
+        { code: 'INVALID_IDEMPOTENCY_KEY', message: 'Hidden details' },
+        { status: 400, statusText: 'Bad request' },
+      );
+    fixture.detectChanges();
+    expect(other.cancelled).toBe(true);
+    expect(page.textContent).not.toContain('Hidden details');
+    const retry = page.querySelector('button');
+    expect(retry).not.toBeNull();
+    retry!.click();
+    read().flush([]);
+    fixture.detectChanges();
+    expect(page.querySelector('[role=alert]')).toBeNull();
   });
 
   it('recovers once from a network failure without reopening an old collection', () => {

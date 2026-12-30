@@ -1,53 +1,105 @@
 <main>
+  @let run = store.run();
   <nav aria-label="Navegación de la partida">
     <a routerLink="/campaigns">
       <svg aria-hidden="true" viewBox="0 0 24 24"><use href="combat/icons.svg#arrow" /></svg>
       Volver a campañas
     </a>
+    <span #status tabindex="-1" role="status" aria-live="polite">{{
+      store.statusMessage() ||
+        (run && !store.error() && !store.recovery() && !store.notice() ? 'Partida guardada' : '')
+    }}</span>
   </nav>
 
-  @let detail = store.detail();
-  @if (detail.phase === 'loading') {
-    <p class="notice" role="status">Cargando partida…</p>
-  } @else if (detail.phase === 'error') {
-    <div class="notice">
-      <p role="alert">{{ detail.error.message }}</p>
-      @if (store.canRetry()) {
-        <button type="button" class="primary" (click)="store.retry()">Reintentar</button>
-      }
-    </div>
-  } @else {
-    @let run = detail.run;
+  @if (run || store.error()) {
+    @let scene = store.scene();
+    @let recovery = store.recoveryView();
     <div class="layout">
-      <header>
-        <app-campaign-bell />
-        <p class="eyebrow">{{ statuses[run.status] }}</p>
-        <h1 #heading tabindex="-1" aria-describedby="saved">{{ run.title }}</h1>
-        <p id="saved">
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.8"
-          >
-            <circle cx="12" cy="12" r="10" />
-            <path d="m7 12 3.5 3.5 7-7" />
-          </svg>
-          Partida guardada
-        </p>
-        <time [attr.datetime]="run.createdAt">Creada el {{ date(run.createdAt) }}</time>
-        <p class="reference">Ref. {{ reference(run.campaignRunId) }}</p>
-      </header>
+      <section class="story" aria-labelledby="scene-title">
+        @if (run) {
+          <header>
+            <div class="identity">
+              <app-campaign-bell />
+              <p class="eyebrow">{{ scene ? run.title : 'Partida histórica' }}</p>
+            </div>
+            <h1 #heading id="scene-title" tabindex="-1">{{ scene?.title ?? run.title }}</h1>
+          </header>
+        } @else {
+          <h1 id="scene-title">Tu partida</h1>
+        }
 
-      <section aria-labelledby="group">
-        <h2 id="group" class="eyebrow">{{ run.party.name }}</h2>
-        @for (character of run.party.characters; track character.id) {
-          <app-character-card [character]="character" />
-        } @empty {
-          <p class="notice">No hay personajes en el grupo.</p>
+        @if (store.notice(); as notice) {
+          @if (recovery !== 'cleanup' && recovery !== 'rejected') {
+            <p #conflictNotice tabindex="-1" class="milestone" role="alert">{{ notice }}</p>
+          }
+        }
+        @if (store.error(); as error) {
+          <div class="notice">
+            <p #failure tabindex="-1" role="alert">{{ error }}</p>
+            @if (store.canRetry() && !store.recovery()) {
+              <button type="button" class="primary" (click)="store.retry()">
+                {{ run ? 'Volver a cargar la escena' : 'Reintentar' }}
+              </button>
+            }
+          </div>
+        }
+
+        @if (scene && run) {
+          <div class="prose">
+            @for (paragraph of store.paragraphs(); track $index) {
+              <p>{{ paragraph }}</p>
+            }
+          </div>
+          @if (run.status !== 'ACTIVE') {
+            <p class="milestone">{{ statuses[run.status] }}</p>
+          } @else if (scene.kind === 'CHECKPOINT') {
+            <p class="milestone">{{ checkpointMessage(run) }}</p>
+          }
+        }
+        @if (recovery) {
+          <app-campaign-recovery
+            [retainReplay]="activation()?.replay === true && store.phase() === 'syncing'"
+            (replaying)="remember($event, true)"
+          />
+        }
+        @if (scene) {
+          @if (store.choices().length) {
+            <app-campaign-choices (choosing)="remember($event, false)" />
+          }
+          @if (store.recap().length) {
+            <details class="recap" [open]="scene.kind === 'CHECKPOINT'">
+              <summary>
+                <svg aria-hidden="true" viewBox="0 0 24 24">
+                  <use href="combat/icons.svg#book" />
+                </svg>
+                Crónica
+              </summary>
+              <ol>
+                @for (entry of store.recap(); track entry.versionAfter) {
+                  <li>{{ entry.text }}</li>
+                }
+              </ol>
+            </details>
+          }
+        } @else if (run) {
+          <p class="prose">
+            Esta partida pertenece a la edición 1.0.0 y se conserva en modo de lectura
+          </p>
+          <a class="primary" routerLink="/campaigns/new">Crear una partida nueva</a>
+        }
+        @if (run) {
+          <footer>
+            {{ statuses[run.status] }} ·
+            <time [attr.datetime]="run.createdAt">Creada el {{ date(run.createdAt) }}</time> · Ref.
+            {{ reference(run.campaignRunId) }}
+          </footer>
         }
       </section>
+      @if (store.hero(); as hero) {
+        <app-campaign-hero [hero]="hero" />
+      } @else if (run) {
+        <p>Esta partida no tiene protagonista en este momento.</p>
+      }
     </div>
   }
 </main>

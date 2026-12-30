@@ -69,7 +69,10 @@
                   <time [attr.datetime]="run.createdAt">{{ date(run.createdAt) }}</time>
                   Ref. {{ reference(run.campaignRunId) }}
                 </span>
-                <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m8 4 8 8-8 8" /></svg>
+                <span class="open">
+                  Abrir partida
+                  <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m8 4 8 8-8 8" /></svg>
+                </span>
               </a>
             </li>
           }
