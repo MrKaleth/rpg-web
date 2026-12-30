@@ -1,4 +1,28 @@
 export {
+  applyNarrativeChoice,
+  createNarrativeState,
+  projectNarrative,
+  type NarrativeProjection,
+  type NarrativeTransition,
+} from './narrative/narrative.js';
+export { validateNarrativeGraph, type ValidatedNarrativeGraph } from './narrative/validation.js';
+export { NarrativeError, type NarrativeErrorCode } from './narrative/rules.js';
+export {
+  narrativeClassIdSchema,
+  narrativeIdSchema,
+  narrativeGraphSchema,
+  narrativeStateSchema,
+  narrativePositionSchema,
+  type NarrativeClassId,
+  type NarrativeGraph,
+  type NarrativeNode,
+  type NarrativeChoice,
+  type NarrativePredicate,
+  type NarrativeEffect,
+  type NarrativeState,
+  type NarrativePosition,
+} from './narrative/schema.js';
+export {
   calculateLevelUp,
   getClassResources,
   getLevelProgress,

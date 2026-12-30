@@ -1,8 +1,14 @@
 import { Injectable, InternalServerErrorException, NotFoundException } from '@nestjs/common';
-import { abilityDefinitionSchema } from '@rpg/engine';
+import { abilityDefinitionSchema, validateNarrativeGraph, type NarrativeGraph } from '@rpg/engine';
 import { z } from 'zod';
-import { campaignSchema, lastBell, type CampaignDefinition } from './campaigns.js';
+import {
+  campaignSchema,
+  lastBell,
+  type CampaignDefinition,
+  type CampaignEdition,
+} from './campaigns.js';
 import { identifier, version } from './identifiers.js';
+import { lastBellGraph } from './last-bell.js';
 import {
   goblinHideout,
   goblinHideoutV1_0_0,
@@ -21,8 +27,22 @@ export type {
 // La pertenencia a esta lista determina la vigencia, al margen del orden y la numeración.
 const current: readonly AdventureDefinition[] = [trainingGround, goblinHideout];
 const historical: readonly AdventureDefinition[] = [goblinHideoutV1_0_0];
-const availableCampaigns: readonly CampaignDefinition[] = [lastBell];
-const archivedCampaigns: readonly CampaignDefinition[] = [];
+
+type CampaignSource =
+  | { kind: 'LEGACY'; definition: CampaignDefinition }
+  | { kind: 'NARRATIVE'; definition: CampaignDefinition; graph: NarrativeGraph };
+
+const campaignSources: readonly CampaignSource[] = [
+  { kind: 'LEGACY', definition: lastBell },
+  {
+    kind: 'NARRATIVE',
+    definition: { ...lastBell, contentVersion: '1.1.0', classes: [...lastBell.classes] },
+    graph: lastBellGraph,
+  },
+];
+// La publicación de 1.1.0 necesita la persistencia de C2.2.
+const currentCampaigns = ['last-bell@1.0.0'];
+
 const encounterSchema = z.strictObject({
   id: identifier,
   name: z.string().regex(/\S/),
@@ -126,34 +146,70 @@ function freezeContent(value: object): void {
   Object.freeze(value);
 }
 
+function editionKey({ campaignId, contentVersion }: CampaignDefinition) {
+  return `${campaignId}@${contentVersion}`;
+}
+
 export function validateCampaigns(
   available: readonly CampaignDefinition[],
   archived: readonly CampaignDefinition[],
 ): void {
   const ids = new Set(available.map((entry) => entry.campaignId));
-  if (ids.size !== available.length) invalidContent();
+  if (!ids.size || ids.size !== available.length) invalidContent();
   const versions = new Set<string>();
   for (const campaign of [...available, ...archived]) {
-    if (!campaignSchema.safeParse(campaign).success) invalidContent();
-    const key = `${campaign.campaignId}@${campaign.contentVersion}`;
+    if (!campaignSchema.safeParse(campaign).success || !ids.has(campaign.campaignId))
+      invalidContent();
+    const key = editionKey(campaign);
     if (versions.has(key)) invalidContent();
     versions.add(key);
   }
 }
 
+export function buildCampaignCatalog(
+  sources: readonly CampaignSource[],
+  selected: readonly string[],
+) {
+  const pending = new Set(selected);
+  const available: CampaignDefinition[] = [];
+  const unlisted: CampaignDefinition[] = [];
+  for (const { definition } of sources) {
+    if (pending.delete(editionKey(definition))) available.push(definition);
+    else unlisted.push(definition);
+  }
+  if (pending.size || available.length !== selected.length) invalidContent();
+  validateCampaigns(available, unlisted);
+
+  const editions = new Map<string, CampaignEdition>();
+  for (const source of sources) {
+    const { definition } = source;
+    const key = editionKey(definition);
+    freezeContent(definition);
+    if (source.kind === 'LEGACY') {
+      editions.set(key, definition);
+    } else {
+      const narrative = validateNarrativeGraph(source.graph, definition.classes, key);
+      editions.set(key, Object.freeze({ ...definition, narrative }));
+    }
+  }
+  return {
+    available: Object.freeze(available),
+    resolve: (id: string, version: string) => editions.get(`${id}@${version}`),
+  };
+}
+
 @Injectable()
 export class ContentService {
+  private readonly campaignCatalog = buildCampaignCatalog(campaignSources, currentCampaigns);
+
   constructor() {
     validateCatalog(current, historical);
-    validateCampaigns(availableCampaigns, archivedCampaigns);
     freezeContent(current);
     freezeContent(historical);
-    freezeContent(availableCampaigns);
-    freezeContent(archivedCampaigns);
   }
 
   campaigns(): readonly CampaignDefinition[] {
-    return availableCampaigns;
+    return this.campaignCatalog.available;
   }
 
   campaign(id: string): CampaignDefinition {
@@ -162,11 +218,9 @@ export class ContentService {
     return campaign;
   }
 
-  savedCampaign(id: string, version: string): CampaignDefinition {
+  savedCampaign(id: string, version: string): CampaignEdition {
     // La definición fijada puede estar retirada del catálogo de nuevas partidas.
-    const campaign = [...availableCampaigns, ...archivedCampaigns].find(
-      (entry) => entry.campaignId === id && entry.contentVersion === version,
-    );
+    const campaign = this.campaignCatalog.resolve(id, version);
     if (!campaign) throw new InternalServerErrorException({ code: 'CAMPAIGN_STATE_INCONSISTENT' });
     return campaign;
   }

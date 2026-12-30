@@ -1,13 +1,18 @@
-import { getLevelProgress } from '@rpg/engine';
+import {
+  getLevelProgress,
+  narrativeClassIdSchema,
+  narrativeIdSchema,
+  type ValidatedNarrativeGraph,
+} from '@rpg/engine';
 import { z } from 'zod';
-import { identifier, version } from './identifiers.js';
+import { version } from './identifiers.js';
 
-export const classIdSchema = z.enum(['fighter', 'cleric', 'wizard']);
+export const classIdSchema = narrativeClassIdSchema;
 export type ClassId = z.infer<typeof classIdSchema>;
 
 const initial = getLevelProgress(0);
 export const campaignSchema = z.strictObject({
-  campaignId: identifier,
+  campaignId: narrativeIdSchema,
   title: z.string().regex(/\S/),
   description: z.string().regex(/\S/),
   contentVersion: version,
@@ -24,6 +29,8 @@ export const campaignSchema = z.strictObject({
 });
 
 export type CampaignDefinition = Readonly<z.infer<typeof campaignSchema>>;
+// Solo la resolución interna por edición puede incluir el grafo. CampaignDto usa CampaignDefinition.
+export type CampaignEdition = CampaignDefinition & { readonly narrative?: ValidatedNarrativeGraph };
 
 export const lastBell: CampaignDefinition = {
   campaignId: 'last-bell',

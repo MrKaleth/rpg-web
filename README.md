@@ -4,6 +4,8 @@ RPG web de gestión de grupo y combate PvE por turnos inspirado en el SRD 5.2.1 
 
 **C1 · Partidas de campaña.** En [Campañas](http://localhost:4200/campaigns) puedes crear varias partidas de **La última campanada**. Elige nombre y clase para guardar el primer protagonista y consultar su ficha. Cada partida tiene su propio grupo y una URL para volver a abrirla. La primera escena llegará en C2. Consulta la [guía de campañas](docs/campaign-runs.md).
 
+**C2.1 · Motor narrativo.** El [grafo de La crecida](docs/narrative-graph.md) de `last-bell@1.1.0` se valida al cargar el catálogo. Las pruebas de la API recorren las doce historias con el motor compilado. El listado y la creación siguen ofreciendo la edición `1.0.0`. La publicación de la nueva edición y la persistencia de decisiones quedan para C2.2.
+
 **Modo clásico · Hitos 5 a 7C.** Abre [Mi grupo](http://localhost:4200/party) y entra en [Aventuras](http://localhost:4200/adventures). Elige un entrenamiento o **La guarida de los goblins**. NestJS coordina el [motor](docs/combat-engine.md) y guarda cada decisión en PostgreSQL. La [guía de aventuras](docs/adventure-flow.md) explica el recorrido, los estados y las pruebas.
 
 La pantalla [Mi grupo](http://localhost:4200/party) muestra el oro, los personajes activos y las reservas. La consulta del grupo sigue siendo de solo lectura. El acceso es provisional y exclusivo de desarrollo. Todos los clientes comparten la identidad configurada en el servidor.
